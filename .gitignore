@@ -34,6 +34,11 @@ flight/anomaly_detection/data/*.npz
 *.sqlite3-shm
 docs/uhf_telemetry.csv
 
+# Local ground-agent credentials; commit only the blank template
+/.env
+/.env.*
+!/.env.example
+
 # Key material must never be committed (REQ-SEC-02); keys live in ~/.g29_secrets
 .g29_secrets/
 *.key

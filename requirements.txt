@@ -5,6 +5,7 @@ numpy>=1.24
 ai-edge-litert>=1.0     # TFLite runtime for the edge anomaly detector (Pi / AI process)
 cryptography>=42        # AES-256-GCM link encryption, HKDF, Ed25519 (docs/SECURITY.md)
 psutil>=5.9             # Edge resource monitoring (docs/AUDIT_AND_MONITORING.md)
+python-dotenv>=1.0,<2    # Ground-only Gemini API settings from local .env
 
 # Development / tests
 pytest>=8
