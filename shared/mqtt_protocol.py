@@ -6,6 +6,9 @@ from datetime import datetime, timezone
 
 DEFAULT_PREFIX = 'capstone/g29/pi01'
 ALLOWED_COMMANDS = frozenset({'GET_STATUS', 'REQUEST_LOGS'})
+HARDWARE_FAULT_REQUEST_TOPIC = 'satellite/flight/hardware-fault/request'
+HARDWARE_FAULT_RESULT_TOPIC = 'satellite/flight/hardware-fault/result'
+FAULT_DETECTION_TOPIC = 'satellite/flight/events/fault-detection'
 
 
 def topics(prefix: str = DEFAULT_PREFIX) -> dict[str, str]:

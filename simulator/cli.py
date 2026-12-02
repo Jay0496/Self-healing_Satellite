@@ -18,6 +18,7 @@ from .hardware_faults import (
     select_hardware_fault,
     corresponding_hardware_fault,
 )
+from shared.protocol import scenario_id_for_fault
 
 
 def _default_csv_path() -> Path:
@@ -173,6 +174,11 @@ def main(argv: list[str] | None = None) -> int:
                     publisher.publish_hardware_fault(
                         selected["sensor"],
                         selected["fault"],
+                        scenario_id=scenario_id_for_fault(
+                            run_id,
+                            selected["sensor"],
+                            selected["fault"],
+                        ),
                     )
 
                 if args.match_hardware_faults:
@@ -205,7 +211,16 @@ def main(argv: list[str] | None = None) -> int:
                                 continue
 
                             publisher.publish_hardware_fault(
-                                sensor, fault
+                                sensor,
+                                fault,
+                                # Stable across every frame of this active
+                                # fault; shared with edge detection and the Pi
+                                # injection result.
+                                scenario_id=scenario_id_for_fault(
+                                    record.run_id,
+                                    record.signal,
+                                    kind,
+                                ),
                             )
 
                             requested_sensors.add(sensor)

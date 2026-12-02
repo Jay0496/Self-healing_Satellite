@@ -3,6 +3,8 @@ from collections import deque
 from pathlib import Path
 import numpy as np
 
+from flight.anomaly_detection.sensor_mapping import physical_sensor_for_signal
+
 try:
     from ai_edge_litert.interpreter import Interpreter
 except ImportError:
@@ -90,17 +92,22 @@ class EdgeAnomalyDetector:
 
         is_anomaly = smoothed_score > self.threshold
 
-        # Stage 2: Lightweight Triage (Pinpoint failing sensor & subsystem for FSM)
+        # Stage 2: map the highest-residual model signal to a known lab device.
         top_idx = int(np.argmax(norm_residuals))
-        suspect_sensor = self.features[top_idx]
-        suspect_subsystem = self.subsystem_map.get(suspect_sensor, "GENERAL_BUS")
+        suspect_signal = self.features[top_idx]
+        sensor_id = physical_sensor_for_signal(suspect_signal)
+        suspect_subsystem = self.subsystem_map.get(suspect_signal, "GENERAL_BUS")
 
         return {
             "status": "ANOMALY" if is_anomaly else "NOMINAL",
             "is_anomaly": is_anomaly,
             "anomaly_score": round(smoothed_score, 4),
             "threshold": round(self.threshold, 4),
-            "suspect_sensor": suspect_sensor if is_anomaly else None,
+            # Keep the canonical device ID separate from the model feature.
+            # Unmapped features remain unattributed and must never select a fix.
+            "sensor_id": sensor_id if is_anomaly else None,
+            "suspect_sensor": sensor_id if is_anomaly else None,
+            "suspect_signal": suspect_signal if is_anomaly else None,
             "suspect_subsystem": suspect_subsystem if is_anomaly else None,
             "top_channel_z": round(float(norm_residuals[top_idx]), 4)
         }

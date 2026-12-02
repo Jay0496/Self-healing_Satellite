@@ -8,8 +8,11 @@ import math
 import os
 import time
 import uuid
+from datetime import datetime, timezone
 
 from flight.fault_injection.injector import FAULTS, inject_fault
+from shared.mqtt_protocol import HARDWARE_FAULT_RESULT_TOPIC
+from shared.protocol import FaultInjectionResult
 
 TOPIC = "satellite/flight/hardware-fault/request"
 
@@ -65,15 +68,15 @@ class HardwareFaultReceiver:
         if not hmac.compare_digest(signature, expected):
             raise ValueError("Invalid request signature")
 
-        if set(request) != {
-            "command_id", "sensor", "fault", "expires_at"
-        }:
+        base_fields = {"command_id", "sensor", "fault", "expires_at"}
+        if set(request) not in (base_fields, base_fields | {"scenario_id"}):
             raise ValueError("Invalid request fields")
 
         command_id = request["command_id"]
         sensor = request["sensor"]
         fault = request["fault"]
         expires = request["expires_at"]
+        scenario_id = request.get("scenario_id")
 
         if not isinstance(command_id, str):
             raise ValueError("Invalid command ID")
@@ -86,6 +89,13 @@ class HardwareFaultReceiver:
 
         if not isinstance(fault, str) or fault not in FAULTS[sensor]:
             raise ValueError("Unsupported fault")
+        if scenario_id is not None and (
+            not isinstance(scenario_id, str)
+            or not scenario_id
+            or len(scenario_id) > 128
+            or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-" for ch in scenario_id)
+        ):
+            raise ValueError("Invalid scenario ID")
 
         now = time.time()
 
@@ -103,13 +113,56 @@ class HardwareFaultReceiver:
 
         if command_id in self.processed:
             print("[IGNORED] Duplicate fault request")
-            return None
+            return FaultInjectionResult(
+                command_id=command_id,
+                scenario_id=scenario_id,
+                sensor_id=sensor,
+                physical_fault_id=fault,
+                status="DUPLICATE_IGNORED",
+                occurred_at=datetime.now(timezone.utc).isoformat(),
+                reason="duplicate request",
+            ).to_dict()
 
         self.processed[command_id] = expires
 
         print(f"[HARDWARE REQUEST RECEIVED] {sensor}/{fault}")
 
-        return self.injector(sensor, fault)
+        try:
+            injection = self.injector(sensor, fault)
+        except Exception as error:
+            return FaultInjectionResult(
+                command_id=command_id,
+                scenario_id=scenario_id,
+                sensor_id=sensor,
+                physical_fault_id=fault,
+                status="FAILED",
+                occurred_at=datetime.now(timezone.utc).isoformat(),
+                reason=f"{type(error).__name__}: {error}"[:500],
+            ).to_dict()
+
+        if not isinstance(injection, dict):
+            return FaultInjectionResult(
+                command_id=command_id,
+                scenario_id=scenario_id,
+                sensor_id=sensor,
+                physical_fault_id=fault,
+                status="FAILED",
+                occurred_at=datetime.now(timezone.utc).isoformat(),
+                reason="fault injector returned no result",
+            ).to_dict()
+
+        result = FaultInjectionResult(
+            command_id=command_id,
+            scenario_id=scenario_id,
+            sensor_id=sensor,
+            physical_fault_id=fault,
+            status="INJECTED",
+            occurred_at=datetime.now(timezone.utc).isoformat(),
+            register=injection.get("register"),
+            original_value=injection.get("original"),
+            modified_value=injection.get("modified"),
+        )
+        return result.to_dict()
 
 
 def main():
@@ -158,7 +211,18 @@ def main():
             )
 
             if result is not None:
-                print("[SUCCESS] Physical fault injected")
+                if result["status"] == "INJECTED":
+                    print("[SUCCESS] Physical fault injected")
+                else:
+                    print(f"[FAULT RESULT] {result['status']}")
+                info = client.publish(
+                    HARDWARE_FAULT_RESULT_TOPIC,
+                    json.dumps(result, sort_keys=True, separators=(",", ":")),
+                    qos=1,
+                    retain=False,
+                )
+                if info.rc != 0:
+                    print("[ERROR] Unable to publish physical fault result")
 
         except Exception as error:
             print(f"[REJECTED] {error}")

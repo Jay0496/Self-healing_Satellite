@@ -21,7 +21,8 @@ import paho.mqtt.client as mqtt
 
 from flight.anomaly_detection.edge_detector import EdgeAnomalyDetector
 from shared.audit import AuditLog
-from shared.protocol import TelemetryRecord
+from shared.mqtt_protocol import FAULT_DETECTION_TOPIC, utc_now
+from shared.protocol import FaultDetectionEvent, TelemetryRecord, scenario_id_for_fault
 
 
 def main() -> int:
@@ -38,12 +39,14 @@ def main() -> int:
     audit = AuditLog(args.db, chain_prefix="pi01", actor="ai-detector") if args.db else None
     latencies: deque[float] = deque(maxlen=max(args.perf_every, 1))
     status = {"anomaly": False, "evaluations": 0}
+    reported_scenarios: set[str] = set()
     if audit:
         audit.append("AI_START", {"model": "model_int8.tflite", "threshold": detector.threshold,
                                   "window": detector.window_size, "features": len(detector.features)})
         print(f"[AI] Audit chain {audit.chain_id} in {args.db}", flush=True)
     features = set(detector.features)
     incomplete: OrderedDict[tuple[str, str], dict[str, float]] = OrderedDict()
+    frame_faults: OrderedDict[tuple[str, str], dict[str, dict]] = OrderedDict()
     completed = deque(maxlen=256)
     current_run: str | None = None
 
@@ -75,7 +78,9 @@ def main() -> int:
             detector.window_buffer.clear()
             detector.score_history.clear()
             incomplete.clear()
+            frame_faults.clear()
             completed.clear()
+            reported_scenarios.clear()
             print(f"[AI] New run: {current_run}; model history reset", flush=True)
 
         key = (record.run_id, record.measurement_time)
@@ -84,18 +89,33 @@ def main() -> int:
 
         readings = incomplete.setdefault(key, {})
         readings[record.signal] = float(record.value)
+        if record.provenance == "fault_injected":
+            for tag in record.transform_id.split("|"):
+                if tag.startswith("fault_") and tag.endswith("_v1"):
+                    fault_kind = tag[6:-3]
+                    scenario_id = scenario_id_for_fault(
+                        record.run_id, record.signal, fault_kind
+                    )
+                    frame_faults.setdefault(key, {})[scenario_id] = {
+                        "scenario_id": scenario_id,
+                        "signal": record.signal,
+                        "fault_kind": fault_kind,
+                        "sample_id": record.sample_id,
+                    }
         if len(readings) < len(features):
             while len(incomplete) > 32:
-                incomplete.popitem(last=False)
+                discarded_key, _ = incomplete.popitem(last=False)
+                frame_faults.pop(discarded_key, None)
             return
 
         incomplete.pop(key, None)
+        scenarios = list(frame_faults.pop(key, {}).values())
         completed.append(key)
         started = time.perf_counter()
         result = detector.push_and_evaluate(readings)
         latency_ms = (time.perf_counter() - started) * 1000
         if result["status"] != "WARMING_UP":
-            record_decision(result, latency_ms, record)
+            record_decision(result, latency_ms, record, scenarios, c)
         if result["status"] == "WARMING_UP":
             print(
                 f"[AI] Frame received: {len(completed)} | "
@@ -107,31 +127,111 @@ def main() -> int:
                 f"[AI] {result['status']} "
                 f"score={result['anomaly_score']} "
                 f"threshold={result['threshold']} "
-                f"sensor={result['suspect_sensor']} "
+                f"sensor={result['sensor_id']} "
+                f"signal={result['suspect_signal']} "
                 f"subsystem={result['suspect_subsystem']}",
                 flush=True,
             )
 
-    def record_decision(result: dict, latency_ms: float, record: TelemetryRecord) -> None:
+    def record_decision(
+        result: dict,
+        latency_ms: float,
+        record: TelemetryRecord,
+        scenarios: list[dict],
+        publisher,
+    ) -> None:
         latencies.append(latency_ms)
         status["evaluations"] += 1
-        if audit is None:
-            return
-        if result["is_anomaly"] != status["anomaly"]:
+        transitioned = result["is_anomaly"] != status["anomaly"]
+        if transitioned:
             status["anomaly"] = result["is_anomaly"]
-            audit.append("ANOMALY_DETECTED" if result["is_anomaly"] else "ANOMALY_CLEARED", {
-                "run_id": record.run_id, "measurement_time": record.measurement_time,
-                "score": result["anomaly_score"], "threshold": result["threshold"],
-                "suspect_sensor": result["suspect_sensor"],
-                "suspect_subsystem": result["suspect_subsystem"],
-                "top_channel_z": result["top_channel_z"], "latency_ms": round(latency_ms, 3)})
-        if status["evaluations"] % max(args.perf_every, 1) == 0:
+            transition_type = (
+                "ANOMALY_DETECTED" if result["is_anomaly"] else "ANOMALY_CLEARED"
+            )
+            if audit:
+                audit.append(transition_type, {
+                    "run_id": record.run_id,
+                    "measurement_time": record.measurement_time,
+                    "score": result["anomaly_score"],
+                    "threshold": result["threshold"],
+                    "sensor_id": result["sensor_id"],
+                    "suspect_signal": result["suspect_signal"],
+                    "suspect_subsystem": result["suspect_subsystem"],
+                    "top_channel_z": result["top_channel_z"],
+                    "latency_ms": round(latency_ms, 3),
+                    "scenario_ids": [item["scenario_id"] for item in scenarios],
+                })
+            if not scenarios:
+                event = _fault_event(
+                    result,
+                    record,
+                    event_type=transition_type,
+                    scenario_id=None,
+                )
+                publisher.publish(
+                    FAULT_DETECTION_TOPIC,
+                    event.to_json(),
+                    qos=1,
+                    retain=False,
+                )
+
+        # A latched simulator fault repeats on later frames. Publish one
+        # detection event for each stable scenario ID, not one event per frame.
+        if result["is_anomaly"]:
+            for scenario in scenarios:
+                scenario_id = scenario["scenario_id"]
+                if scenario_id in reported_scenarios:
+                    continue
+                reported_scenarios.add(scenario_id)
+                event = _fault_event(
+                    result,
+                    record,
+                    event_type="ANOMALY_DETECTED",
+                    scenario_id=scenario_id,
+                    sample_ids=(scenario["sample_id"],),
+                )
+                publisher.publish(
+                    FAULT_DETECTION_TOPIC,
+                    event.to_json(),
+                    qos=1,
+                    retain=False,
+                )
+                if audit:
+                    audit.append("FAULT_SCENARIO_DETECTED", {
+                        **event.to_dict(),
+                        "simulated_fault": scenario["fault_kind"],
+                    })
+
+        if audit and status["evaluations"] % max(args.perf_every, 1) == 0:
             ordered = sorted(latencies)
             audit.append("AI_PERFORMANCE", {
                 "evaluations": status["evaluations"],
                 "latency_ms_p50": round(statistics.median(ordered), 3),
                 "latency_ms_p95": round(ordered[int(0.95 * (len(ordered) - 1))], 3),
                 "latency_ms_max": round(ordered[-1], 3), "target_ms": 50})
+
+    def _fault_event(
+        result: dict,
+        record: TelemetryRecord,
+        *,
+        event_type: str,
+        scenario_id: str | None,
+        sample_ids: tuple[str, ...] | None = None,
+    ) -> FaultDetectionEvent:
+        return FaultDetectionEvent(
+            event_id=uuid4().hex,
+            run_id=record.run_id,
+            event_type=event_type,
+            observed_at=utc_now(),
+            signal=result["suspect_signal"],
+            sensor_id=result["sensor_id"],
+            subsystem=result["suspect_subsystem"],
+            anomaly_score=result["anomaly_score"],
+            threshold=result["threshold"],
+            channel_residual=result["top_channel_z"],
+            evidence_sample_ids=sample_ids or (record.sample_id,),
+            scenario_id=scenario_id,
+        )
 
     client.on_connect = on_connect
     client.on_message = on_message

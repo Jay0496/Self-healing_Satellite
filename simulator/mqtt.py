@@ -8,13 +8,26 @@ import uuid
 import os
 import hmac
 import hashlib
+import re
 from dataclasses import dataclass
 
 from shared.protocol import TelemetryRecord
+from shared.mqtt_protocol import HARDWARE_FAULT_REQUEST_TOPIC
 
 
 class MqttPublishError(RuntimeError):
     """Raised when telemetry cannot be accepted by the MQTT client/broker."""
+
+
+_SCENARIO_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+
+
+def validate_scenario_id(scenario_id: str | None) -> str | None:
+    if scenario_id is None:
+        return None
+    if not isinstance(scenario_id, str) or not _SCENARIO_ID_RE.fullmatch(scenario_id):
+        raise ValueError("scenario_id must be 1-128 safe identifier characters")
+    return scenario_id
 
 
 def validate_flight_topic_prefix(prefix: str) -> str:
@@ -110,13 +123,20 @@ class MqttTelemetryPublisher:
             if is_published is not None and not is_published():
                 raise MqttPublishError(f"MQTT publish to {topic} timed out")
 
-    def publish_hardware_fault(self, sensor: str, fault: str) -> str:
+    def publish_hardware_fault(
+        self,
+        sensor: str,
+        fault: str,
+        *,
+        scenario_id: str | None = None,
+    ) -> str:
         """Send an authenticated physical sensor fault request."""
 
         from .hardware_faults import validate_hardware_fault
 
         if not validate_hardware_fault(sensor, fault):
             raise ValueError("Unsupported hardware fault")
+        selected_scenario_id = validate_scenario_id(scenario_id)
 
         secret = os.environ.get("CAPSTONE_FAULT_KEY")
 
@@ -129,6 +149,8 @@ class MqttTelemetryPublisher:
             "fault": fault,
             "expires_at": time.time() + 30,
         }
+        if selected_scenario_id is not None:
+            request["scenario_id"] = selected_scenario_id
 
         payload = json.dumps(
             request, sort_keys=True, separators=(",", ":")
@@ -146,7 +168,7 @@ class MqttTelemetryPublisher:
         })
 
         info = self.client.publish(
-            "satellite/flight/hardware-fault/request",
+            HARDWARE_FAULT_REQUEST_TOPIC,
             payload=message,
             qos=1,
             retain=False,
@@ -162,7 +184,8 @@ class MqttTelemetryPublisher:
         if not info.is_published():
             raise MqttPublishError("Hardware fault publication timed out")
 
-        print(f"[HARDWARE FAULT REQUEST] {sensor}/{fault}")
+        suffix = f" scenario_id={selected_scenario_id}" if selected_scenario_id else ""
+        print(f"[HARDWARE FAULT REQUEST] {sensor}/{fault}{suffix}")
 
         return request["command_id"]
 

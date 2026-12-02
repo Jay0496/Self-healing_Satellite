@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 import re
 from dataclasses import dataclass
@@ -16,6 +17,10 @@ FAULT_PROTOCOL_VERSION = 1
 SENSOR_IDS = frozenset({"ina219", "mpu6050", "bmp280"})
 PROBE_STATES = frozenset({"HEALTHY", "FAULTED", "READ_ERROR", "UNKNOWN"})
 INCIDENT_EVENTS = frozenset({"NO_SOLUTION", "NO_SOLUTION_AFTER_APPROVED_FIX"})
+DETECTION_EVENTS = frozenset({"ANOMALY_DETECTED", "ANOMALY_CLEARED"})
+FAULT_INJECTION_STATUSES = frozenset(
+    {"INJECTED", "FAILED", "REJECTED", "DUPLICATE_IGNORED"}
+)
 MAX_WINDOW_RECORDS = 256
 MAX_PROBE_VALUES = 32
 MAX_EVIDENCE_REFS = 128
@@ -26,6 +31,24 @@ _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 
 class FaultContractError(ValueError):
     """Raised when a fault/probe/bundle payload violates its shared contract."""
+
+
+def scenario_id_for_fault(run_id: str, signal: str, fault_kind: str) -> str:
+    """Return a stable correlation ID for one injected signal/fault in a run.
+
+    The run ID is unique per acceptance run. This deliberately does not expose
+    arbitrary signal text in MQTT topics/log identifiers.
+    """
+    run = _safe_id("run_id", run_id)
+    selected_signal = _text("signal", signal)
+    selected_fault = _text("fault_kind", fault_kind)
+    material = json.dumps(
+        [run, selected_signal, selected_fault],
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+    digest = hashlib.sha256(material.encode("ascii")).hexdigest()[:32]
+    return f"scn-{digest}"
 
 
 def _text(name: str, value: object, *, limit: int = 128) -> str:
@@ -167,8 +190,10 @@ class SensorProbeReading:
         _timestamp("observed_at", self.observed_at)
         if self.status not in PROBE_STATES:
             raise FaultContractError(f"unsupported probe status: {self.status}")
-        if not isinstance(self.values, dict) or not 1 <= len(self.values) <= MAX_PROBE_VALUES:
-            raise FaultContractError(f"values must contain 1..{MAX_PROBE_VALUES} signals")
+        if not isinstance(self.values, dict) or len(self.values) > MAX_PROBE_VALUES:
+            raise FaultContractError(f"values must contain at most {MAX_PROBE_VALUES} signals")
+        if self.status != "READ_ERROR" and not self.values:
+            raise FaultContractError("non-error probe readings require at least one signal")
         for signal, value in self.values.items():
             _text("probe signal", signal)
             _finite_number(f"probe value {signal}", value, optional=True)
@@ -220,6 +245,190 @@ class SensorProbeReading:
         reading = cls(**data)
         reading.validate()
         return reading
+
+
+@dataclass(frozen=True, slots=True)
+class FaultInjectionResult:
+    """Pi acknowledgement that a scenario's physical fault was applied."""
+
+    command_id: str
+    sensor_id: str
+    physical_fault_id: str
+    status: str
+    occurred_at: str
+    scenario_id: str | None = None
+    register: int | None = None
+    original_value: int | None = None
+    modified_value: int | None = None
+    reason: str | None = None
+    schema_version: int = FAULT_PROTOCOL_VERSION
+
+    def validate(self) -> None:
+        _safe_id("command_id", self.command_id)
+        if self.sensor_id not in SENSOR_IDS:
+            raise FaultContractError(f"unsupported sensor_id: {self.sensor_id}")
+        _safe_id("physical_fault_id", self.physical_fault_id)
+        if self.status not in FAULT_INJECTION_STATUSES:
+            raise FaultContractError(f"unsupported fault injection status: {self.status}")
+        _timestamp("occurred_at", self.occurred_at)
+        if self.scenario_id is not None:
+            _safe_id("scenario_id", self.scenario_id)
+        if self.register is not None:
+            if isinstance(self.register, bool) or not isinstance(self.register, int):
+                raise FaultContractError("register must be an integer")
+            if not 0 <= self.register <= 0xFF:
+                raise FaultContractError("register must be in [0, 255]")
+        for field_name in ("original_value", "modified_value"):
+            value = getattr(self, field_name)
+            if value is not None:
+                if isinstance(value, bool) or not isinstance(value, int):
+                    raise FaultContractError(f"{field_name} must be an integer")
+                if not 0 <= value <= 0xFFFF:
+                    raise FaultContractError(f"{field_name} must be in [0, 65535]")
+        if self.status == "INJECTED":
+            if any(
+                value is None
+                for value in (self.register, self.original_value, self.modified_value)
+            ):
+                raise FaultContractError(
+                    "INJECTED result requires register and before/after values"
+                )
+        if self.reason is not None:
+            _text("reason", self.reason, limit=500)
+        if self.schema_version != FAULT_PROTOCOL_VERSION:
+            raise FaultContractError(f"unsupported fault result version: {self.schema_version}")
+
+    def to_dict(self) -> dict[str, Any]:
+        self.validate()
+        return {
+            "command_id": self.command_id,
+            "scenario_id": self.scenario_id,
+            "sensor_id": self.sensor_id,
+            "physical_fault_id": self.physical_fault_id,
+            "status": self.status,
+            "occurred_at": self.occurred_at,
+            "register": self.register,
+            "original_value": self.original_value,
+            "modified_value": self.modified_value,
+            "reason": self.reason,
+            "schema_version": self.schema_version,
+        }
+
+    @classmethod
+    def from_dict(cls, payload: object) -> "FaultInjectionResult":
+        data = _require_keys(
+            "FaultInjectionResult",
+            payload,
+            {
+                "command_id", "scenario_id", "sensor_id", "physical_fault_id",
+                "status", "occurred_at", "register", "original_value",
+                "modified_value", "reason", "schema_version",
+            },
+        )
+        result = cls(**data)
+        result.validate()
+        return result
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), allow_nan=False, separators=(",", ":"), sort_keys=True)
+
+    @classmethod
+    def from_json(cls, payload: str | bytes) -> "FaultInjectionResult":
+        try:
+            data = json.loads(payload)
+        except (json.JSONDecodeError, UnicodeDecodeError, TypeError) as exc:
+            raise FaultContractError("fault result is not valid JSON") from exc
+        return cls.from_dict(data)
+
+
+@dataclass(frozen=True, slots=True)
+class FaultDetectionEvent:
+    """Validated edge detector event handed to the deterministic FSM."""
+
+    event_id: str
+    run_id: str
+    event_type: str
+    observed_at: str
+    signal: str | None
+    sensor_id: str | None
+    subsystem: str | None
+    anomaly_score: float | None
+    threshold: float | None
+    channel_residual: float | None
+    evidence_sample_ids: tuple[str, ...] = ()
+    scenario_id: str | None = None
+    schema_version: int = FAULT_PROTOCOL_VERSION
+
+    def validate(self) -> None:
+        _safe_id("event_id", self.event_id)
+        _safe_id("run_id", self.run_id)
+        if self.event_type not in DETECTION_EVENTS:
+            raise FaultContractError(f"unsupported detector event: {self.event_type}")
+        _timestamp("observed_at", self.observed_at)
+        if self.signal is not None:
+            _text("signal", self.signal)
+        if self.sensor_id is not None and self.sensor_id not in SENSOR_IDS:
+            raise FaultContractError(f"unsupported sensor_id: {self.sensor_id}")
+        if self.subsystem is not None:
+            _text("subsystem", self.subsystem)
+        _finite_number("anomaly_score", self.anomaly_score, optional=True)
+        _finite_number("threshold", self.threshold, optional=True)
+        _finite_number("channel_residual", self.channel_residual, optional=True)
+        if self.scenario_id is not None:
+            _safe_id("scenario_id", self.scenario_id)
+        if not isinstance(self.evidence_sample_ids, tuple) or len(self.evidence_sample_ids) > 16:
+            raise FaultContractError("evidence_sample_ids must contain at most 16 IDs")
+        for sample_id in self.evidence_sample_ids:
+            _safe_id("evidence sample ID", sample_id)
+        if self.schema_version != FAULT_PROTOCOL_VERSION:
+            raise FaultContractError(f"unsupported detector event version: {self.schema_version}")
+
+    def to_dict(self) -> dict[str, Any]:
+        self.validate()
+        return {
+            "event_id": self.event_id,
+            "run_id": self.run_id,
+            "event_type": self.event_type,
+            "observed_at": self.observed_at,
+            "signal": self.signal,
+            "sensor_id": self.sensor_id,
+            "subsystem": self.subsystem,
+            "anomaly_score": self.anomaly_score,
+            "threshold": self.threshold,
+            "channel_residual": self.channel_residual,
+            "evidence_sample_ids": list(self.evidence_sample_ids),
+            "scenario_id": self.scenario_id,
+            "schema_version": self.schema_version,
+        }
+
+    @classmethod
+    def from_dict(cls, payload: object) -> "FaultDetectionEvent":
+        data = _require_keys(
+            "FaultDetectionEvent",
+            payload,
+            {
+                "event_id", "run_id", "event_type", "observed_at", "signal",
+                "sensor_id", "subsystem", "anomaly_score", "threshold",
+                "channel_residual", "evidence_sample_ids", "scenario_id",
+                "schema_version",
+            },
+        )
+        if isinstance(data["evidence_sample_ids"], list):
+            data["evidence_sample_ids"] = tuple(data["evidence_sample_ids"])
+        event = cls(**data)
+        event.validate()
+        return event
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), allow_nan=False, separators=(",", ":"), sort_keys=True)
+
+    @classmethod
+    def from_json(cls, payload: str | bytes) -> "FaultDetectionEvent":
+        try:
+            data = json.loads(payload)
+        except (json.JSONDecodeError, UnicodeDecodeError, TypeError) as exc:
+            raise FaultContractError("fault detection event is not valid JSON") from exc
+        return cls.from_dict(data)
 
 
 @dataclass(frozen=True, slots=True)

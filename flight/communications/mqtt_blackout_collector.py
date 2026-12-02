@@ -30,8 +30,13 @@ import paho.mqtt.client as mqtt
 from flight.monitoring.resource_monitor import ResourceMonitor
 from flight.storage.buffer import TelemetryBuffer
 from shared.audit import AuditLog, RateLimitedAudit
-from shared.mqtt_protocol import topics, utc_now, validate_command
-from shared.protocol import TelemetryRecord
+from shared.mqtt_protocol import (
+    HARDWARE_FAULT_RESULT_TOPIC,
+    topics,
+    utc_now,
+    validate_command,
+)
+from shared.protocol import FaultInjectionResult, TelemetryRecord
 from shared.security import KeyMaterialError, SecurityError, open_channel
 from shared.security.keystore import load_verify_key
 from shared.security.signing import verify_document
@@ -46,6 +51,22 @@ def latest_events(db_path: Path, count: int = 10) -> list[dict]:
             (count,),
         ).fetchall()
     return [dict(zip(('event_time', 'state', 'message'), item)) for item in reversed(rows)]
+
+
+def record_fault_injection_result(
+    db: TelemetryBuffer,
+    audit: AuditLog,
+    payload: bytes | str,
+) -> FaultInjectionResult:
+    """Durably record Pi fault-injector results, including during blackout."""
+    result = FaultInjectionResult.from_json(payload)
+    details = result.to_dict()
+    event_type = f"PHYSICAL_FAULT_{result.status}"
+    message = json.dumps(details, separators=(",", ":"), sort_keys=True)
+    inserted = db.event(event_type, message, event_uid=result.command_id)
+    if inserted:
+        audit.append(event_type, details)
+    return result
 
 
 def main() -> int:
@@ -110,6 +131,7 @@ def main() -> int:
         with lock:
             shared['connected'] = True
         c.subscribe('satellite/flight/telemetry/#', qos=1)
+        c.subscribe(HARDWARE_FAULT_RESULT_TOPIC, qos=1)
         c.subscribe(tm['ack'], qos=1)
         c.subscribe(tm['command'], qos=1)
         print('[FLIGHT MQTT] Connected; subscribed to local telemetry, ACKs and ground commands', flush=True)
@@ -132,6 +154,18 @@ def main() -> int:
                         print('[FLIGHT MQTT] First sample; blackout timer started', flush=True)
             except (ValueError, KeyError, TypeError) as exc:
                 print(f'[FLIGHT MQTT] Invalid telemetry: {exc}', flush=True)
+            return
+        if msg.topic == HARDWARE_FAULT_RESULT_TOPIC:
+            try:
+                result = record_fault_injection_result(db, audit, msg.payload)
+                print(
+                    f"[FLIGHT MQTT] PHYSICAL_FAULT={result.status} "
+                    f"sensor={result.sensor_id} fault={result.physical_fault_id} "
+                    f"scenario_id={result.scenario_id}",
+                    flush=True,
+                )
+            except (ValueError, TypeError, sqlite3.Error) as exc:
+                print(f"[FLIGHT MQTT] Invalid physical fault result: {exc}", flush=True)
             return
         with lock:
             # The blackout is a logical ground-radio blackout; nothing uplinked is processed.

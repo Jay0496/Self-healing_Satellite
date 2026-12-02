@@ -9,6 +9,23 @@ from ground.ingestion.receiver import GroundStore
 
 
 class TestEventSync(unittest.TestCase):
+    def test_event_source_id_deduplicates_retries(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "flight.sqlite3"
+            db = TelemetryBuffer(path)
+            self.assertTrue(db.event(
+                "PHYSICAL_FAULT_INJECTED",
+                '{"scenario_id":"scenario-1"}',
+                event_uid="fault-command-1",
+            ))
+            self.assertFalse(db.event(
+                "PHYSICAL_FAULT_INJECTED",
+                '{"scenario_id":"scenario-1"}',
+                event_uid="fault-command-1",
+            ))
+            self.assertEqual(db.event_counts(), (1, 1))
+            db.close()
+
     def test_event_store_ack_and_reopen(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / 'flight.sqlite3'

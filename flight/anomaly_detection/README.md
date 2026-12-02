@@ -12,9 +12,10 @@ This module implements the **Phase 1 Edge Machine Learning Pipeline** (Concept 2
    * Normalizes per-channel Mean Squared Error (MSE) residuals against validation baseline medians and 95th-percentile spreads, applying a 3-window moving average against an Extreme Value Theory (EVT) upper threshold (`13.9811`) to prevent false alarms during orbital sun/eclipse transitions.
    * Exported via TensorFlow Lite Post-Training INT8 Quantization (`model_int8.tflite`, `25.9 KB`) for low-latency ARM CPU execution.
 
-2. **Stage 2 — Lightweight Onboard Triage Agent (Concept 5):**
-   * When Stage 1 triggers an anomaly (`is_anomaly == True`), Stage 2 ranks the normalized per-channel reconstruction residuals (`argmax`) to identify the primary suspect sensor and maps it to its physical spacecraft subsystem (`EPS_POWER`, `UHF_COMMS`, `ADCS_ATTITUDE`, `ADCS_SUN_SENSORS`).
-   * Passes structured fault context to the Deterministic FSM to trigger targeted sub-component recovery rather than a full system reboot.
+2. **Stage 2 — Lightweight Onboard Sensor Attribution (Concept 5):**
+   * When Stage 1 triggers an anomaly (`is_anomaly == True`), Stage 2 selects the channel with the largest normalized reconstruction residual and maps that signal through `flight/anomaly_detection/sensor_mapping.py` to a canonical lab sensor ID (`ina219`, `mpu6050`, or `bmp280`) where an explicit mapping exists.
+   * The detector returns the sensor ID separately from the original `suspect_signal`. Unmapped signals remain unattributed; the FSM must not guess a physical device or run a recovery against it.
+   * `mqtt_ai_detector` publishes a validated `FaultDetectionEvent` to `satellite/flight/events/fault-detection`; the planned edge FSM consumes it. The detector itself does not execute recovery code.
 
 ---
 
@@ -107,7 +108,9 @@ elif result["is_anomaly"]:
   "is_anomaly": true,
   "anomaly_score": 54.8438,
   "threshold": 13.9811,
-  "suspect_sensor": "Battery_Voltage",
+  "sensor_id": "ina219",
+  "suspect_sensor": "ina219",
+  "suspect_signal": "Battery_Voltage",
   "suspect_subsystem": "EPS_POWER",
   "top_channel_z": 59.3242
 }

@@ -76,12 +76,24 @@ class TelemetryBuffer:
                 [(timestamp, sample_id) for sample_id in sample_ids],
             )
 
-    def event(self, state: str, message: str) -> None:
+    def event(
+        self,
+        state: str,
+        message: str,
+        *,
+        event_uid: str | None = None,
+    ) -> bool:
+        """Store an event, optionally using a source ID for retry deduplication."""
+        selected_uid = event_uid or uuid4().hex
+        if not isinstance(selected_uid, str) or not selected_uid or len(selected_uid) > 64:
+            raise ValueError("event_uid must be a non-empty string of at most 64 characters")
         with self._lock, self._db:
-            self._db.execute(
-                "INSERT INTO events (event_uid, event_time, state, message) VALUES (?,?,?,?)",
-                (uuid4().hex, utc_now(), state, message),
+            cursor = self._db.execute(
+                "INSERT OR IGNORE INTO events "
+                "(event_uid, event_time, state, message) VALUES (?,?,?,?)",
+                (selected_uid, utc_now(), state, message),
             )
+            return cursor.rowcount == 1
 
     def pending_events(self, limit: int = 100) -> list[dict]:
         with self._lock:

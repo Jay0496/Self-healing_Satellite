@@ -34,6 +34,14 @@ fault with one physical Pi sensor:
 - `RecoveryBundleManifest` binds a signed package to an incident, sensor,
   physical fault, base/target FSM versions, code/test-report hashes, fixed
   sensor-specific recovery entrypoint, and approval metadata.
+- `FaultInjectionResult` correlates the Pi's physical fault-injection response
+  with its command/scenario ID. `FaultDetectionEvent` sends the edge FSM the
+  canonical physical `sensor_id` separately from the simulator/model signal
+  name; unmapped signals must not select a hardware fix.
+- `scenario_id_for_fault(run_id, signal, fault_kind)` produces the stable join
+  ID used by the simulator, Pi injection result, and edge detector event. The
+  flight collector persists injection results locally and forwards them through
+  its event/audit store-and-forward path.
 
 Contracts enforce explicit supported sensor IDs, timezone-aware timestamps,
 finite measurements, bounded windows/fields, and a fixed

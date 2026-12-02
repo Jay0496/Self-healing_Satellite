@@ -3,12 +3,15 @@ from __future__ import annotations
 import pytest
 
 from shared.protocol import (
+    FaultDetectionEvent,
+    FaultInjectionResult,
     FaultContractError,
     FaultScenario,
     IncidentPackage,
     RecoveryBundleManifest,
     SensorProbeReading,
     TelemetryRecord,
+    scenario_id_for_fault,
 )
 
 
@@ -110,9 +113,70 @@ def sample_manifest(**updates):
     return RecoveryBundleManifest(**(fields | updates))
 
 
+def sample_injection_result(**updates):
+    fields = {
+        "command_id": "command-1",
+        "sensor_id": "ina219",
+        "physical_fault_id": "power_down",
+        "status": "INJECTED",
+        "occurred_at": STAMP,
+        "scenario_id": "scenario-1",
+        "register": 0x00,
+        "original_value": 0x219F,
+        "modified_value": 0x2198,
+        "reason": None,
+        "schema_version": 1,
+    }
+    return FaultInjectionResult(**(fields | updates))
+
+
+def sample_detection_event(**updates):
+    fields = {
+        "event_id": "event-1",
+        "run_id": "run-1",
+        "event_type": "ANOMALY_DETECTED",
+        "observed_at": STAMP,
+        "signal": "Battery_Voltage",
+        "sensor_id": "ina219",
+        "subsystem": "EPS_POWER",
+        "anomaly_score": 30.0,
+        "threshold": 13.9,
+        "channel_residual": 28.0,
+        "evidence_sample_ids": ("run-1:0:10",),
+        "scenario_id": "scn-0123456789abcdef0123456789abcdef",
+        "schema_version": 1,
+    }
+    return FaultDetectionEvent(**(fields | updates))
+
+
 def test_fault_scenario_round_trip():
     scenario = sample_scenario()
     assert FaultScenario.from_dict(scenario.to_dict()) == scenario
+
+
+def test_scenario_id_is_stable_and_bound_to_run_signal_and_fault():
+    first = scenario_id_for_fault("run-1", "Battery_Voltage", "stuck")
+    assert first == scenario_id_for_fault("run-1", "Battery_Voltage", "stuck")
+    assert first != scenario_id_for_fault("run-2", "Battery_Voltage", "stuck")
+    assert first != scenario_id_for_fault("run-1", "Battery_Temp", "stuck")
+    assert first != scenario_id_for_fault("run-1", "Battery_Voltage", "drift")
+
+
+def test_detection_event_round_trip_for_fsm_handoff():
+    event = sample_detection_event()
+    assert FaultDetectionEvent.from_json(event.to_json()) == event
+
+
+def test_detection_event_can_report_unmapped_signal_without_sensor_id():
+    event = sample_detection_event(sensor_id=None, signal="PD1_CSS_theta")
+    assert FaultDetectionEvent.from_dict(event.to_dict()).sensor_id is None
+
+
+def test_detection_event_rejects_bad_sensor_and_nonfinite_score():
+    with pytest.raises(FaultContractError, match="unsupported sensor_id"):
+        sample_detection_event(sensor_id="unknown").validate()
+    with pytest.raises(FaultContractError, match="must be finite"):
+        sample_detection_event(anomaly_score=float("nan")).validate()
 
 
 @pytest.mark.parametrize(
@@ -139,6 +203,18 @@ def test_probe_rejects_nan_and_unexplained_read_error():
         sample_probe(values={"bus_voltage_v": float("nan")}).validate()
     with pytest.raises(FaultContractError, match="requires at least one error"):
         sample_probe(status="READ_ERROR", errors=()).validate()
+
+
+def test_fault_injection_result_round_trip():
+    result = sample_injection_result()
+    assert FaultInjectionResult.from_json(result.to_json()) == result
+
+
+def test_fault_injection_result_rejects_incomplete_or_invalid_mapping():
+    with pytest.raises(FaultContractError, match="requires register"):
+        sample_injection_result(register=None).validate()
+    with pytest.raises(FaultContractError, match="unsupported sensor_id"):
+        sample_injection_result(sensor_id="unknown").validate()
 
 
 def test_incident_round_trip_includes_telemetry_and_probe():

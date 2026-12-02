@@ -24,6 +24,7 @@ from simulator.hardware_faults import (
 from simulator.mqtt import MqttTelemetryPublisher
 from flight.fault_injection.injector import FAULTS
 from flight.fault_injection.mqtt_listener import HardwareFaultReceiver
+from shared.protocol import scenario_id_for_fault
 
 
 TEST_KEY = "test-only-key-not-for-real-use-123456"
@@ -38,9 +39,14 @@ class TestHardwareFaultIntegration(unittest.TestCase):
 
         self.publisher = MqttTelemetryPublisher(self.client)
 
-        self.injector = MagicMock(
-            return_value={"status": "INJECTED"}
-        )
+        self.injector = MagicMock(return_value={
+            "sensor": "ina219",
+            "fault": "power_down",
+            "register": 0x00,
+            "original": 0x219F,
+            "modified": 0x2198,
+            "status": "INJECTED",
+        })
 
         self.receiver = HardwareFaultReceiver(
             TEST_KEY, injector=self.injector
@@ -53,8 +59,10 @@ class TestHardwareFaultIntegration(unittest.TestCase):
         environment.start()
         self.addCleanup(environment.stop)
 
-    def payload(self, sensor="mpu6050", fault="y_disabled"):
-        self.publisher.publish_hardware_fault(sensor, fault)
+    def payload(self, sensor="mpu6050", fault="y_disabled", scenario_id=None):
+        self.publisher.publish_hardware_fault(
+            sensor, fault, scenario_id=scenario_id
+        )
         return self.client.publish.call_args.kwargs["payload"]
 
     def test_fault_definitions_match(self):
@@ -99,6 +107,23 @@ class TestHardwareFaultIntegration(unittest.TestCase):
                 "unknown", "sleep"
             )
 
+        self.client.publish.assert_not_called()
+
+    def test_scenario_id_is_authenticated_with_hardware_request(self):
+        scenario_id = "run-1:00000015:Battery_Voltage"
+        message = json.loads(self.payload(scenario_id=scenario_id))
+        self.assertEqual(message["request"]["scenario_id"], scenario_id)
+
+        result = self.receiver.handle(
+            json.dumps(message, sort_keys=True, separators=(",", ":")).encode()
+        )
+        self.assertEqual(result["scenario_id"], scenario_id)
+
+    def test_invalid_scenario_id_rejected_before_publication(self):
+        with self.assertRaises(ValueError):
+            self.publisher.publish_hardware_fault(
+                "ina219", "power_down", scenario_id="../wrong-scenario"
+            )
         self.client.publish.assert_not_called()
 
     def test_duplicate_request_ignored(self):
@@ -238,19 +263,21 @@ class TestHardwareFaultIntegration(unittest.TestCase):
 
     def test_matched_mode(self):
 
-        def record(signal, kind):
+        def record(signal, kind, tick):
             return SimpleNamespace(
+                run_id="sim-run-42",
+                sample_id=f"sim-run-42:{tick:08d}:00",
                 signal=signal,
                 provenance="fault_injected",
                 transform_id=f"nominal|fault_{kind}_v1",
             )
 
         records = [
-            record("Battery_Temp", "stuck"),
-            record("Battery_Temp", "stuck"),
-            record("Battery_Voltage", "voltage_sag"),
-            record("Battery_Voltage", "stuck"),
-            record("NanoCom_Temp", "stuck"),
+            record("Battery_Temp", "stuck", 0),
+            record("Battery_Temp", "stuck", 1),
+            record("Battery_Voltage", "voltage_sag", 2),
+            record("Battery_Voltage", "stuck", 3),
+            record("NanoCom_Temp", "stuck", 4),
         ]
 
         frames = [
@@ -265,8 +292,18 @@ class TestHardwareFaultIntegration(unittest.TestCase):
         self.assertEqual(
             publisher.publish_hardware_fault.call_args_list,
             [
-                call("bmp280", "sleep"),
-                call("ina219", "power_down"),
+                call(
+                    "bmp280", "sleep",
+                    scenario_id=scenario_id_for_fault(
+                        "sim-run-42", "Battery_Temp", "stuck"
+                    ),
+                ),
+                call(
+                    "ina219", "power_down",
+                    scenario_id=scenario_id_for_fault(
+                        "sim-run-42", "Battery_Voltage", "stuck"
+                    ),
+                ),
             ],
         )
 
