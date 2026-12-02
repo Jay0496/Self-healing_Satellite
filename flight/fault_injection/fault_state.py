@@ -7,7 +7,11 @@ import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-import fcntl
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 
 STATE_DIR = Path.home() / ".capstone" / "sensor_faults"
@@ -15,15 +19,29 @@ STATE_DIR = Path.home() / ".capstone" / "sensor_faults"
 
 @contextmanager
 def state_lock():
-    """Prevent simultaneous fault operations."""
+    """Prevent simultaneous fault operations on Linux and Windows."""
     STATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
 
-    with (STATE_DIR / ".lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+    with (STATE_DIR / ".lock").open("a+b") as lock:
+        if os.name == "nt":
+            # msvcrt locks byte ranges and requires the range to exist.
+            lock.seek(0, os.SEEK_END)
+            if lock.tell() == 0:
+                lock.write(b"\0")
+                lock.flush()
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
 def state_path(sensor):

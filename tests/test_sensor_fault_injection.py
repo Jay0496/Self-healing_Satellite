@@ -116,6 +116,14 @@ class TestSensorFaultInjection(unittest.TestCase):
         with self.assertRaises(ValueError):
             injector.inject_fault("ina219", "unknown")
 
+    def test_state_lock_creates_and_releases_lock_file(self):
+        lock_path = Path(self.temp_dir.name) / ".lock"
+
+        with fault_state.state_lock():
+            self.assertTrue(lock_path.is_file())
+
+        self.assertTrue(lock_path.is_file())
+
     def test_no_configuration_change(self):
 
         with (
