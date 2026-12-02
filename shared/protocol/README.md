@@ -19,3 +19,24 @@ Required fields:
 | `quality` | `observed`, `held`, `interpolated`, `missing`, or `stale`. |
 
 `TelemetryRecord.validate()` enforces the version, finite numeric value, supported metadata values, and timezone-aware timestamps. `to_json()` produces stable compact JSON; `from_json()` validates a received JSON record. `shared/protocol/` owns this wire contract only; MQTT topic selection and broker configuration remain with the simulator/flight endpoints.
+
+## Fault scenario, probe, incident, and bundle contracts v1
+
+`faults.py` defines shared, JSON-safe records for coordinating one simulated
+fault with one physical Pi sensor:
+
+- `FaultScenario` binds `scenario_id`, the simulated signal/fault, canonical
+  physical `sensor_id`, physical `fault_id`, trigger timestamp, and latch policy.
+- `SensorProbeReading` carries timestamped read-only sensor values, units,
+  sequence, health/read-error state, and the same scenario ID.
+- `IncidentPackage` bounds the telemetry window, probe evidence, pre-fault
+  snapshot, `NO_SOLUTION` reason, FSM/bundle version, attempts, and audit refs.
+- `RecoveryBundleManifest` binds a signed package to an incident, sensor,
+  physical fault, base/target FSM versions, code/test-report hashes, fixed
+  sensor-specific recovery entrypoint, and approval metadata.
+
+Contracts enforce explicit supported sensor IDs, timezone-aware timestamps,
+finite measurements, bounded windows/fields, and a fixed
+`recovery/<sensor_id>/recover.py` path. They do not execute code or own
+transport; endpoint-specific MQTT/SCP handling remains in `flight/` and
+`ground/`.
