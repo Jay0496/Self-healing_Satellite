@@ -153,8 +153,8 @@ Tailnet/broker reachability before injection. Reports are written to
 `ground/diagnosis/acceptance/` (Git-ignored) as run-specific JSON/XML plus stable
 `acceptance.json`/`acceptance.xml`. Never include keys in a report.
 
-HIL mode requires a status file produced on the Pi and the injector service
-started in its lab-test profile:
+HIL preflight requires a status file produced on the Pi and the injector
+service started in its lab-test profile:
 
 ```bash
 # On the Pi
@@ -167,9 +167,16 @@ python scripts/acceptance/run_system.py \
   --expected-commit "$(git rev-parse HEAD)"
 ```
 
-Scenario-specific physical injections then happen automatically; the operator
-still approves the generated bundle. `--ground-mode live` uses the ground
-host's `.env` and fails readiness if the key is absent.
+The current acceptance runner deliberately stops after HIL preflight with
+`HIL_RUNTIME_UNAVAILABLE`; a status snapshot alone is not a live control path.
+It will not send an injection request, use mock probes for HIL, or execute a
+hardware adapter on the invoking ground computer. The remaining integration
+must connect the Pi FSM runtime, live probe/injector results, human approval,
+SCP receiver, and simulator clear callback before this command can perform HIL.
+The scenario injector itself accepts authenticated requests automatically once
+the Pi service is configured in the lab-test profile; there is no per-fault
+confirmation. The operator still approves generated bundles. `--ground-mode
+live` uses the ground host's `.env` and fails readiness if the key is absent.
 
 Presentation coordinator (180-second limit, known then unseen):
 
@@ -184,8 +191,10 @@ python scripts/final_demo.py run --mode hil --sensor ina219 \
 ```
 
 `preflight` fails closed before any injection on probe, injector, bundle,
-sandbox, model, audit, or Tailnet problems. `run` stops at the first failure or
-deadline and leaves the scenario uncleared. It does not depend on Grafana;
+sandbox, model, audit, or Tailnet problems. Simulated `run` stops at the first
+failure or deadline and leaves the scenario uncleared. HIL `run` currently
+records `HIL_RUNTIME_UNAVAILABLE` after preflight and does not inject until the
+live edge orchestration adapter is connected. It does not depend on Grafana;
 Branch 02 consumes its event/report files.
 
 ## Physical safety and cleanup
@@ -219,4 +228,3 @@ the evidence described above.
   against the Pi before enabling SCP transfer outside the lab.
 - The offline simulated acceptance run is mock-hardware evidence only. It does
   not replace physical HIL acceptance.
-

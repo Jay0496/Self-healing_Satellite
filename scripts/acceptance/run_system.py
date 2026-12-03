@@ -456,6 +456,62 @@ def run_acceptance(
         raise
     mark("readiness", "PASS", preflight_started, "all pre-injection checks passed")
     require_time("scenario setup")
+    if mode == "hil":
+        # A status snapshot is not a live edge-control channel. Until the Pi
+        # FSM runtime and ground-to-edge orchestration adapter are available,
+        # do not substitute local mock injection/probes or execute recovery
+        # code against whichever machine invoked this command.
+        mark(
+            "hil_runtime",
+            "FAIL",
+            time.monotonic(),
+            "live Pi FSM/control adapter is not configured",
+        )
+        failure = {
+            "status": "FAIL",
+            "mode": "hil",
+            "ground_mode": settings.mode,
+            "run_id": run_id,
+            "started_at": started_at,
+            "finished_at": _utc_now(),
+            "scenario_id": scenario_id,
+            "sensor_id": sensor_id,
+            "physical_fault_id": physical_fault_id,
+            "checks": checks,
+            "phases": phases,
+            "disposition": "HIL_RUNTIME_UNAVAILABLE",
+            "failure": (
+                "HIL execution requires a live Pi FSM/control adapter; "
+                "no physical fault was requested"
+            ),
+            "host_commit": git_commit(REPO_ROOT),
+            "host_software_version": software_version(REPO_ROOT),
+            "pi_status": effective_status,
+            "bundle_before": effective_status.get("active_bundle"),
+            "bundle_after": None,
+            "audit_entries": [],
+            "audit_verification": {
+                "ok": None,
+                "reason": "HIL runtime was not started",
+            },
+            "ground_job_uid": None,
+            "queue_ack": {"ground_job_uid": None, "pending_after": None},
+            "fsm_events": [],
+            "scenario_cleared": [],
+            "timings": {item["name"]: item["elapsed_seconds"] for item in phases},
+            "elapsed_seconds": round(time.monotonic() - started_monotonic, 3),
+        }
+        saved_json, saved_xml = _write_reports(
+            failure,
+            output_root=output_root,
+            report_path=report_path,
+            junit_path=junit_path,
+            run_id=run_id,
+        )
+        failure["report_path"] = str(saved_json)
+        failure["junit_path"] = str(saved_xml)
+        shutil.rmtree(workspace, ignore_errors=True)
+        raise RuntimeError(failure["failure"])
 
     store = GroundStore(workspace / "ground.db")
     candidates_root = workspace / "candidates"
@@ -796,11 +852,11 @@ def run_acceptance(
         )
         report["report_path"] = str(saved_json)
         report["junit_path"] = str(saved_xml)
-        shutil.rmtree(workspace, ignore_errors=True)
         if agent is not None:
             agent.close()
         store.db.close()
         audit.close()
+        shutil.rmtree(workspace, ignore_errors=True)
         raise
 
     saved_json, saved_xml = _write_reports(

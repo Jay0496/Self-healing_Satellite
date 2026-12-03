@@ -156,6 +156,37 @@ def test_hil_mode_refuses_to_run_without_a_pi_status_report(tmp_path):
         run_acceptance(output_dir=tmp_path, mode="hil", status=None)
 
 
+def test_hil_status_snapshot_never_falls_through_to_mock_execution(tmp_path):
+    status = {
+        "schema_version": 1,
+        "role": "pi",
+        "git_commit": "a" * 40,
+        "software_version": "0.1.0",
+        "probe_healthy": True,
+        "probe": {"status": "HEALTHY", "sensor_id": "ina219"},
+        "active_faults": [],
+        "injector": {"armed": True, "test_profile": True},
+        "active_bundle": None,
+        "tailnet": {"host_configured": True},
+        "broker": {"reachable": True},
+    }
+
+    with pytest.raises(RuntimeError, match="live Pi FSM/control adapter"):
+        run_acceptance(
+            output_dir=tmp_path,
+            mode="hil",
+            status=status,
+        )
+
+    report = json.loads((tmp_path / "acceptance.json").read_text(encoding="utf-8"))
+    assert report["status"] == "FAIL"
+    assert report["disposition"] == "HIL_RUNTIME_UNAVAILABLE"
+    assert report["fsm_events"] == []
+    assert report["scenario_cleared"] == []
+    assert report["bundle_after"] is None
+    assert "no physical fault was requested" in report["failure"]
+
+
 def test_live_ground_mode_without_a_key_fails_readiness_without_a_model_call(tmp_path):
     with pytest.raises(ReadinessError) as error:
         run_acceptance(
@@ -227,4 +258,3 @@ def test_probe_that_stays_faulted_never_clears_the_scenario(tmp_path):
     assert report["disposition"] == "SAFE_STOP"
     assert report["scenario_cleared"] == []
     assert "FIX_VERIFIED" not in report["fsm_events"]
-
