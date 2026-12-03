@@ -205,3 +205,18 @@ Branch 02 consumes its event/report files.
 
 Coverage remains `UNVALIDATED` until the real readings in these runs provide
 the evidence described above.
+
+## Known limitations (explicitly unmet)
+
+- Real healthy ranges for all three sensors are provisional. They must be
+  calibrated on the actual Pi and replaced before HIL acceptance.
+- Every coverage-matrix row stays `UNVALIDATED`; no physical fault/fix pair has
+  documented probe evidence yet.
+- E-stop/DC-disconnect timing, heartbeat gaps, and recovery CPU/RAM/sandbox
+  durations have not been measured on the Pi. Treat these as unmet performance
+  and safety-validation items, not as passing acceptance criteria.
+- The production Tailscale host/user and deployment paths must be confirmed
+  against the Pi before enabling SCP transfer outside the lab.
+- The offline simulated acceptance run is mock-hardware evidence only. It does
+  not replace physical HIL acceptance.
+
