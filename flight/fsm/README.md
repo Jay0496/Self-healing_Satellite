@@ -45,6 +45,13 @@ unresolved incident safely.
 - `incidents.py` converts `NO_SOLUTION` details into a shared
   `IncidentPackage`, attaches locally buffered detector samples, and queues the
   package as a deduplicated priority flight event for ground store-and-forward.
+- `staging_receiver.py` watches the SCP staging directory, pairs the signed
+  archive and manifest, delegates verification/activation to the installer,
+  quarantines rejected pairs with a reason, and leaves incomplete transfers for
+  a later scan. It never executes candidate code or runs a remote command.
+
+See `docs/GENERATED_RECOVERY_AND_HIL.md` for the generated-recovery and HIL
+operating procedure.
 
 Run the deterministic unit tests with:
 
