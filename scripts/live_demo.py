@@ -330,6 +330,9 @@ def ground_stream(args: argparse.Namespace) -> int:
             seed=args.seed,
             run_id=run_id,
             sample_rate_hz=args.rate_hz,
+            start_time=datetime.now(timezone.utc)
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z"),
             output_profile="model13",
             demo_fault=False,
         )
