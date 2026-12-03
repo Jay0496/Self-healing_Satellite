@@ -336,6 +336,12 @@ def _arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--base-policy", type=Path, default=DEFAULT_BASE_POLICY)
     parser.add_argument("--db", type=Path, default=DEFAULT_RUNTIME_DB)
     parser.add_argument("--probe-interval", type=float, default=0.5)
+    parser.add_argument(
+        "--warmup-sensor",
+        choices=("ina219", "mpu6050", "bmp280"),
+        default=None,
+        help="Prime the read-only probe before any fault injection",
+    )
     return parser.parse_args(argv)
 
 
@@ -365,6 +371,18 @@ def main(argv: list[str] | None = None) -> int:
         staging_root=args.staging_root,
         db_path=args.db,
     )
+
+    if args.warmup_sensor is not None:
+        try:
+            runtime.probe.sample("fsm-warmup", args.warmup_sensor)
+            print(f"[FSM] Probe primed for {args.warmup_sensor}", flush=True)
+        except Exception as exc:
+            print(
+                f"[FSM] PROBE_WARMUP_FAILED {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+            return 2
 
     def on_connect(selected_client, _userdata, _flags, reason_code, _properties):
         if reason_code.is_failure:
