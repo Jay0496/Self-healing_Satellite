@@ -163,7 +163,7 @@ python -m flight.status --sensor ina219 --samples 3 > /tmp/pi-status.json
 # On the ground host
 python scripts/acceptance/run_system.py \
   --mode hil --status-file /tmp/pi-status.json \
-  --sensor ina219 --fault power_down \
+  --sensor ina219 --fault power_down --sandbox docker \
   --expected-commit "$(git rev-parse HEAD)"
 ```
 
@@ -175,11 +175,11 @@ Presentation coordinator (180-second limit, known then unseen):
 
 ```bash
 python scripts/final_demo.py preflight --mode hil --sensor ina219 \
-  --known-fault power_down --unseen-fault adc_disabled \
+  --known-fault power_down --unseen-fault adc_disabled --sandbox docker \
   --status-file /tmp/pi-status.json --expected-commit "$(git rev-parse HEAD)"
 
 python scripts/final_demo.py run --mode hil --sensor ina219 \
-  --known-fault power_down --unseen-fault adc_disabled \
+  --known-fault power_down --unseen-fault adc_disabled --sandbox docker \
   --status-file /tmp/pi-status.json --expected-commit "$(git rev-parse HEAD)"
 ```
 
