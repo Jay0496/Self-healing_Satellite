@@ -17,6 +17,23 @@ from shared.protocol import FaultInjectionResult
 TOPIC = "satellite/flight/hardware-fault/request"
 
 
+def validate_service_profile(
+    *,
+    enable_hardware_faults: bool,
+    lab_test_profile: bool,
+    environment: dict[str, str] | None = None,
+) -> None:
+    """Require an explicit, externally configured lab profile at service start."""
+    env = os.environ if environment is None else environment
+    if not enable_hardware_faults:
+        raise ValueError("Explicit hardware fault enablement required")
+    if not lab_test_profile or env.get("G29_HIL_TEST_MODE") != "1":
+        raise ValueError(
+            "Physical fault requests require --lab-test-profile and "
+            "G29_HIL_TEST_MODE=1 in the service environment"
+        )
+
+
 class HardwareFaultReceiver:
 
     def __init__(self, secret, injector=inject_fault):
@@ -176,11 +193,21 @@ def main():
         "--enable-hardware-faults",
         action="store_true",
     )
+    parser.add_argument(
+        "--lab-test-profile",
+        action="store_true",
+        help="permit signed scenario requests only in the configured HIL lab profile",
+    )
 
     args = parser.parse_args()
 
-    if not args.enable_hardware_faults:
-        parser.error("Explicit hardware fault enablement required")
+    try:
+        validate_service_profile(
+            enable_hardware_faults=args.enable_hardware_faults,
+            lab_test_profile=args.lab_test_profile,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
 
     secret = os.environ.get("CAPSTONE_FAULT_KEY")
 

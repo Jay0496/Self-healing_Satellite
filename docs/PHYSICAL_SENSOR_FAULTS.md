@@ -210,12 +210,18 @@ Never commit or share the actual key in logs.
 On the Raspberry Pi:
 
 ```bash
+export G29_HIL_TEST_MODE=1
 .venv/bin/python -u \
 -m flight.fault_injection.mqtt_listener \
 --mqtt-host 127.0.0.1 \
 --mqtt-port 1883 \
---enable-hardware-faults
+--enable-hardware-faults \
+--lab-test-profile
 ```
+
+Both the startup flag and environment profile are required. The Pi status
+handshake reports only whether this profile is enabled; it never exposes the
+fault key. Do not enable this profile on flight hardware.
 
 Wait for:
 

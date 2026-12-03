@@ -23,7 +23,10 @@ from simulator.hardware_faults import (
 )
 from simulator.mqtt import MqttTelemetryPublisher
 from flight.fault_injection.injector import FAULTS
-from flight.fault_injection.mqtt_listener import HardwareFaultReceiver
+from flight.fault_injection.mqtt_listener import (
+    HardwareFaultReceiver,
+    validate_service_profile,
+)
 from shared.protocol import scenario_id_for_fault
 
 
@@ -70,6 +73,26 @@ class TestHardwareFaultIntegration(unittest.TestCase):
 
         for sensor, faults in HARDWARE_FAULTS.items():
             self.assertEqual(set(faults), set(FAULTS[sensor]))
+
+    def test_injector_service_requires_explicit_lab_test_profile(self):
+        with self.assertRaisesRegex(ValueError, "lab-test-profile"):
+            validate_service_profile(
+                enable_hardware_faults=True,
+                lab_test_profile=True,
+                environment={},
+            )
+        with self.assertRaisesRegex(ValueError, "Explicit hardware"):
+            validate_service_profile(
+                enable_hardware_faults=False,
+                lab_test_profile=True,
+                environment={"G29_HIL_TEST_MODE": "1"},
+            )
+
+        validate_service_profile(
+            enable_hardware_faults=True,
+            lab_test_profile=True,
+            environment={"G29_HIL_TEST_MODE": "1"},
+        )
 
     def test_all_twelve_fault_messages(self):
         total = 0
