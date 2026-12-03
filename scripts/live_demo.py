@@ -298,6 +298,15 @@ def ground_stream(args: argparse.Namespace) -> int:
     clear_event = threading.Event()
     try:
         supervisor.launch(
+            "DASHBOARD",
+            "scripts.dashboard.sync_dashboard_db",
+            "--source", str(db),
+            "--target", str(Path(args.dashboard_db).expanduser()),
+            "--watch",
+            "--interval", "1.0",
+            "--quiet",
+        )
+        supervisor.launch(
             "RECEIVER",
             "ground.ingestion.mqtt_ground",
             "--broker-host", args.pi_host,
@@ -724,6 +733,10 @@ def _arguments(argv: list[str] | None = None) -> argparse.Namespace:
     stream.add_argument("--pi-host", required=True)
     stream.add_argument("--pi-port", type=int, default=1883)
     stream.add_argument("--db", default=str(DEFAULT_GROUND_DB))
+    stream.add_argument(
+        "--dashboard-db",
+        default=str(ROOT / "ground" / "ingestion" / "dashboard.sqlite3"),
+    )
     stream.add_argument("--csv", default=str(ROOT / "docs" / "uhf_telemetry.csv"))
     stream.add_argument("--fault-key-file", default=str(DEFAULT_FAULT_KEY))
     stream.add_argument("--sensor", default=SENSOR)

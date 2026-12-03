@@ -8,7 +8,8 @@ datasources:
     isDefault: true
     editable: false
     jsonData:
-      path: /var/lib/grafana/db/received.sqlite3
-      # Let SQLite open the WAL shared-memory file; the plugin still enforces
+      path: /var/lib/grafana/db/dashboard.sqlite3
+      # The dashboard reads a non-WAL snapshot produced by
+      # scripts/dashboard/sync_dashboard_db.py. The plugin enforces
       # query_only(1), so the datasource cannot write operational rows.
       pathOptions: "_pragma=query_only(1)"

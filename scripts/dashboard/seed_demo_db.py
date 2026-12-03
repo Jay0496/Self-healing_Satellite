@@ -22,6 +22,7 @@ if __package__ in (None, ""):
 from ground.storage.audit_store import GroundAuditStore
 from ground.storage.dashboard_views import create_dashboard_views
 from scripts.acceptance.run_system import REPO_ROOT, run_acceptance
+from scripts.dashboard.sync_dashboard_db import sync_once
 
 DEFAULT_OUTPUT = REPO_ROOT / "ground" / "ingestion" / "received.sqlite3"
 
@@ -79,6 +80,7 @@ def main(argv: list[str] | None = None) -> int:
         audit = GroundAuditStore(args.output)
         audit.close()
         create_dashboard_views(args.output)
+        sync_once(args.output, args.output.parent / "dashboard.sqlite3")
     finally:
         if not args.keep_workspace:
             shutil.rmtree(workspace, ignore_errors=True)

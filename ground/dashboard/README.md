@@ -26,7 +26,13 @@ python -m scripts.dashboard.smoke_test
 
 For a real run, point the dashboard at the live receiver database by running
 the receiver/worker/approval flow against
-`ground/ingestion/received.sqlite3` instead of seeding it.
+`ground/ingestion/received.sqlite3` instead of seeding it. A 1-second
+non-WAL snapshot is published as `ground/ingestion/dashboard.sqlite3` for
+Grafana:
+
+```bash
+python -m scripts.dashboard.sync_dashboard_db --watch
+```
 
 ## What is shown
 
@@ -61,6 +67,10 @@ ground/dashboard/
   provisioning/dashboards/default.yaml
 ```
 
+The dashboard reads `ground/ingestion/dashboard.sqlite3`, a snapshot produced
+by `scripts/dashboard/sync_dashboard_db.py`. The live DB stays the system of
+record and may remain in WAL mode.
+
 Regenerate the dashboard after editing `build_dashboard.py`:
 
 ```bash
@@ -71,12 +81,13 @@ python ground/dashboard/build_dashboard.py
 
 - Grafana binds to `127.0.0.1:3000` only.
 - The SQLite plugin enforces `query_only(1)`; the datasource cannot write
-  operational rows. It opens the WAL database normally so the shared-memory file
-  can be opened on the bind mount.
+  operational rows.
+- The datasource reads a non-WAL snapshot (`dashboard.sqlite3`), so Grafana does
+  not need to open the live WAL shared-memory file.
 - Only `ground/ingestion/` is mounted, not the repository, home, `.env`,
   secrets, SSH keys, or the Docker socket.
-- The directory mount is writable because SQLite WAL mode needs to create
-  `-shm`/`-wal` files; queries still cannot write to the database.
+- The directory mount is writable so the snapshot can be refreshed; queries
+  cannot write the database.
 - `GEMINI_API_KEY` is never mounted into Grafana.
 - Approval is audited CLI work:
 
@@ -87,15 +98,15 @@ python -m ground.approvals.approve_bundle --candidate <candidate_dir> \
 
 ## Troubleshooting
 
-- **No data:** confirm the database exists at
-  `ground/ingestion/received.sqlite3` and run the view command above.
+- **No data:** confirm `ground/ingestion/received.sqlite3` has rows and run
+  `python -m scripts.dashboard.sync_dashboard_db --once`. Grafana reads
+  `dashboard.sqlite3`, not the live WAL file.
 - **`file not found`:** the compose mount is relative to
   `ground/dashboard/`; the host path is `ground/ingestion/`.
-- **`attempt to write a readonly database`:** keep the directory mount
-  writable and keep `pathOptions` as `_pragma=query_only(1)`. WAL mode needs the
-  shared-memory file; `mode=ro` can fail with `SQLITE_IOERR_SHMOPEN`.
+- **`SQLITE_IOERR_SHMOPEN` / disk I/O error:** use the snapshot script; do not
+  force `mode=ro` on the live WAL database.
 - **Plugin missing:** run `python -m scripts.dashboard.fetch_sqlite_plugin` once.
   The compose file mounts `ground/dashboard/plugins/` read-only; it does not
   download the plugin at container startup.
-- **Stale panels:** the dashboard refreshes every 2 seconds. The receiver
-  writes with WAL; give it a moment or check `v_dashboard_status`.
+- **Stale panels:** the snapshot refreshes every 1–2 seconds. If the ground
+  stream is not running, run the sync script manually.
