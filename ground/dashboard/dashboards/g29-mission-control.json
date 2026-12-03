@@ -141,7 +141,7 @@
     },
     {
       "id": 3,
-      "type": "stat",
+      "type": "table",
       "title": "Latest FSM state",
       "datasource": {
         "type": "frser-sqlite-datasource",
@@ -161,46 +161,34 @@
             "uid": "ground-sqlite"
           },
           "queryType": "table",
-          "queryText": "SELECT latest_fsm_state AS value FROM v_dashboard_status",
-          "rawQueryText": "SELECT latest_fsm_state AS value FROM v_dashboard_status",
+          "queryText": "SELECT latest_fsm_state FROM v_dashboard_status",
+          "rawQueryText": "SELECT latest_fsm_state FROM v_dashboard_status",
           "timeColumns": []
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
+          "custom": {
+            "align": "left",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
           }
         },
         "overrides": []
       },
       "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "orientation": "auto",
-        "textMode": "auto",
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto"
+        "showHeader": false,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
       }
     },
     {
       "id": 4,
-      "type": "stat",
+      "type": "table",
       "title": "Active bundle",
       "datasource": {
         "type": "frser-sqlite-datasource",
@@ -220,41 +208,29 @@
             "uid": "ground-sqlite"
           },
           "queryType": "table",
-          "queryText": "SELECT active_bundle_id AS value FROM v_dashboard_status",
-          "rawQueryText": "SELECT active_bundle_id AS value FROM v_dashboard_status",
+          "queryText": "SELECT active_bundle_id FROM v_dashboard_status",
+          "rawQueryText": "SELECT active_bundle_id FROM v_dashboard_status",
           "timeColumns": []
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
+          "custom": {
+            "align": "left",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
           }
         },
         "overrides": []
       },
       "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "orientation": "auto",
-        "textMode": "auto",
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto"
+        "showHeader": false,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
       }
     },
     {
@@ -481,8 +457,8 @@
             "uid": "ground-sqlite"
           },
           "queryType": "table",
-          "queryText": "SELECT event_time, state, incident_id, sensor_id, physical_fault_id,\n                  bundle_id, attempt, reason, probe_status\n           FROM v_dashboard_fsm_events\n           ORDER BY event_time DESC\n           LIMIT 200",
-          "rawQueryText": "SELECT event_time, state, incident_id, sensor_id, physical_fault_id,\n                  bundle_id, attempt, reason, probe_status\n           FROM v_dashboard_fsm_events\n           ORDER BY event_time DESC\n           LIMIT 200",
+          "queryText": "SELECT event_time, fsm_state, state AS event_type, incident_id,\n                  sensor_id, physical_fault_id, bundle_id, attempt, reason,\n                  probe_status\n           FROM v_dashboard_fsm_events\n           ORDER BY event_time DESC\n           LIMIT 200",
+          "rawQueryText": "SELECT event_time, fsm_state, state AS event_type, incident_id,\n                  sensor_id, physical_fault_id, bundle_id, attempt, reason,\n                  probe_status\n           FROM v_dashboard_fsm_events\n           ORDER BY event_time DESC\n           LIMIT 200",
           "timeColumns": []
         }
       ],

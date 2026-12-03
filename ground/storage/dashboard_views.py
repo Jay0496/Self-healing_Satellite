@@ -52,6 +52,12 @@ DASHBOARD_VIEWS: dict[str, str] = {
             received_at,
             event_time,
             state,
+            CASE
+                WHEN state = 'FSM_STATE' AND json_valid(message)
+                    THEN json_extract(message, '$.to')
+                WHEN state LIKE 'FSM_%' THEN substr(state, 5)
+                ELSE state
+            END AS fsm_state,
             CASE WHEN json_valid(message) THEN json_extract(message, '$.run_id') END AS run_id,
             CASE WHEN json_valid(message) THEN json_extract(message, '$.incident_id') END AS incident_id,
             CASE WHEN json_valid(message) THEN json_extract(message, '$.scenario_id') END AS scenario_id,
@@ -153,8 +159,12 @@ DASHBOARD_VIEWS: dict[str, str] = {
         SELECT
             (SELECT event_time FROM events ORDER BY event_time DESC, received_at DESC LIMIT 1)
                 AS latest_event_time,
-            (SELECT state FROM events ORDER BY event_time DESC, received_at DESC LIMIT 1)
-                AS latest_fsm_state,
+            (SELECT CASE
+                        WHEN json_valid(message) THEN json_extract(message, '$.to')
+                    END
+             FROM events
+             WHERE state = 'FSM_STATE'
+             ORDER BY event_time DESC, received_at DESC LIMIT 1) AS latest_fsm_state,
             (SELECT COUNT(*) FROM incidents WHERE status <> 'RESOLVED')
                 AS open_incidents,
             (SELECT COUNT(*) FROM incident_jobs WHERE status = 'PENDING')

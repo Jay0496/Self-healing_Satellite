@@ -71,6 +71,28 @@ def table_panel(panel_id: int, title: str, sql: str, grid: dict) -> dict:
     }
 
 
+def value_panel(panel_id: int, title: str, sql: str, grid: dict) -> dict:
+    return {
+        "id": panel_id,
+        "type": "table",
+        "title": title,
+        "datasource": DATASOURCE,
+        "gridPos": grid,
+        "targets": [target(sql)],
+        "fieldConfig": {
+            "defaults": {
+                "custom": {
+                    "align": "left",
+                    "cellOptions": {"type": "auto"},
+                    "inspect": False,
+                }
+            },
+            "overrides": [],
+        },
+        "options": {"showHeader": False, "cellHeight": "sm", "footer": {"show": False}},
+    }
+
+
 def timeseries_panel(
     panel_id: int, title: str, sql: str, grid: dict, unit: str | None = None
 ) -> dict:
@@ -118,16 +140,16 @@ PANELS = [
         "SELECT pending_incident_jobs AS value FROM v_dashboard_status",
         {"h": 4, "w": 6, "x": 6, "y": 0},
     ),
-    stat_panel(
+    value_panel(
         3,
         "Latest FSM state",
-        "SELECT latest_fsm_state AS value FROM v_dashboard_status",
+        "SELECT latest_fsm_state FROM v_dashboard_status",
         {"h": 4, "w": 6, "x": 12, "y": 0},
     ),
-    stat_panel(
+    value_panel(
         4,
         "Active bundle",
-        "SELECT active_bundle_id AS value FROM v_dashboard_status",
+        "SELECT active_bundle_id FROM v_dashboard_status",
         {"h": 4, "w": 6, "x": 18, "y": 0},
     ),
     timeseries_panel(
@@ -174,8 +196,9 @@ PANELS = [
     table_panel(
         9,
         "FSM timeline",
-        """SELECT event_time, state, incident_id, sensor_id, physical_fault_id,
-                  bundle_id, attempt, reason, probe_status
+        """SELECT event_time, fsm_state, state AS event_type, incident_id,
+                  sensor_id, physical_fault_id, bundle_id, attempt, reason,
+                  probe_status
            FROM v_dashboard_fsm_events
            ORDER BY event_time DESC
            LIMIT 200""",
