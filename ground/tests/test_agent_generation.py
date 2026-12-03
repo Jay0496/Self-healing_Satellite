@@ -15,6 +15,7 @@ from ground.diagnosis.config import (
     load_ground_settings,
 )
 from ground.diagnosis.manager import GroundRecoveryAgent
+from ground.diagnosis.generator import RecoveryCandidateGenerator
 from ground.diagnosis.provider import (
     FixtureProvider,
     GeminiProvider,
@@ -169,14 +170,21 @@ class StaticProvider:
 
     def generate_json(self, prompt, schema):
         self.calls.append((prompt, schema))
+        trusted_fields = {
+            "sensor_id", "physical_fault_id", "bundle_id", "recovery_entrypoint",
+            "max_attempts", "verify_samples", "execution_timeout_seconds",
+            "verification_timeout_seconds",
+        }
+        numeric_defaults = {
+            "max_attempts": 3,
+            "verify_samples": 3,
+            "execution_timeout_seconds": 2.0,
+            "verification_timeout_seconds": 5.0,
+        }
         target = {
-            name: details["enum"][0]
+            name: details["enum"][0] if "enum" in details else numeric_defaults[name]
             for name, details in schema["properties"].items()
-            if name in {
-                "sensor_id", "physical_fault_id", "bundle_id", "recovery_entrypoint",
-                "max_attempts", "verify_samples", "execution_timeout_seconds",
-                "verification_timeout_seconds",
-            }
+            if name in trusted_fields
         }
         source = (
             "def recover(context, sensor_adapter):\n"
@@ -526,3 +534,45 @@ def test_gemini_provider_classifies_retryable_failures_without_raw_text(
         provider.generate_json("prompt", {"type": "OBJECT"})
     assert error.value.reason == expected
     assert "sensitive details" not in str(error.value)
+
+def test_generation_schema_uses_enums_only_for_strings():
+    target = {
+        "sensor_id": "mpu6050",
+        "physical_fault_id": "accel_disabled",
+        "bundle_id": "b-test-1",
+        "recovery_entrypoint": "recovery/mpu6050/recover.py",
+        "max_attempts": 3,
+        "verify_samples": 3,
+        "execution_timeout_seconds": 2.0,
+        "verification_timeout_seconds": 5.0,
+    }
+    schema = RecoveryCandidateGenerator._response_schema(target)
+    for field in (
+        "max_attempts",
+        "verify_samples",
+        "execution_timeout_seconds",
+        "verification_timeout_seconds",
+    ):
+        assert "enum" not in schema["properties"][field]
+    for field in (
+        "sensor_id",
+        "physical_fault_id",
+        "bundle_id",
+        "recovery_entrypoint",
+    ):
+        assert schema["properties"][field]["enum"] == [target[field]]
+
+def test_generation_prompt_includes_the_fixed_adapter_contract(tmp_path):
+    provider = FixtureProvider()
+    agent = GroundRecoveryAgent(
+        GroundAgentSettings(mode="fixture"),
+        candidates_root=tmp_path / "candidates",
+        provider=provider,
+        sandbox_runner=FakeSandbox(),
+    )
+    result = agent.process_incident(package(), FSMPolicy(version="fsm-base"))
+    assert result.status == "READY_FOR_REVIEW"
+    prompt = provider.calls[0]["prompt"]
+    assert "write_register(sensor_id, register, value)" in prompt
+    assert "context['sensor_id']" in prompt
+    assert "snapshot['register']" in prompt

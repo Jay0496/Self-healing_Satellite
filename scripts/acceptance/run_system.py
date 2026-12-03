@@ -653,7 +653,8 @@ def run_acceptance(
             or candidate_result.candidate_dir is None
         ):
             raise AssertionError(
-                f"ground agent did not produce a review candidate: {candidate_result.status}"
+                "ground agent did not produce a review candidate: "
+                f"{candidate_result.status}: {candidate_result.reason_code}"
             )
         mark("ground_generation", "PASS", current_phase_started)
         require_time("approval and signing")
