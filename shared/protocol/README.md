@@ -29,8 +29,13 @@ fault with one physical Pi sensor:
   physical `sensor_id`, physical `fault_id`, trigger timestamp, and latch policy.
 - `SensorProbeReading` carries timestamped read-only sensor values, units,
   sequence, health/read-error state, and the same scenario ID.
-- `IncidentPackage` bounds the telemetry window, probe evidence, pre-fault
-  snapshot, `NO_SOLUTION` reason, FSM/bundle version, attempts, and audit refs.
+- `IncidentPackage` bounds the telemetry window, full detector and injector
+  records, probe evidence, pre-fault snapshot, `NO_SOLUTION` reason, FSM/bundle
+  version, attempts, and audit refs. Older v1 records without the optional full
+  detector/injector records remain readable.
+- `incident_event_uid(package, ground_generation)` derives a stable ID for one
+  bounded ground-agent iteration; retransmitted events deduplicate while a
+  failed approved-fix retry remains a distinct job under the same incident ID.
 - `RecoveryBundleManifest` binds a signed package to an incident, sensor,
   physical fault, base/target FSM versions, code/test-report hashes, fixed
   sensor-specific recovery entrypoint, and approval metadata.

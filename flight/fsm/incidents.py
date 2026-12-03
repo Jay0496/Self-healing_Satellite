@@ -84,6 +84,11 @@ def build_incident_event(
     snapshot = None
     if injection and injection.register is not None:
         snapshot = {
+            "command_id": injection.command_id,
+            "occurred_at": injection.occurred_at,
+            "status": injection.status,
+            "sensor_id": injection.sensor_id,
+            "physical_fault_id": injection.physical_fault_id,
             "register": injection.register,
             "original_value": injection.original_value,
             "modified_value": injection.modified_value,
@@ -120,6 +125,8 @@ def build_incident_event(
         probe_readings=(probe,) if probe else (),
         pre_fault_snapshot=snapshot,
         evidence_refs=tuple(dict.fromkeys(refs))[:128],
+        detector_event=detection,
+        injection_result=injection,
     )
     event_uid = incident_event_uid(package, ground_generation=generation)
     evidence_refs = tuple(dict.fromkeys(

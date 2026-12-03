@@ -225,6 +225,17 @@ def test_incident_round_trip_includes_telemetry_and_probe():
     assert restored.probe_readings[0].values["bus_voltage_v"] == 0.0
 
 
+def test_legacy_incident_v1_without_optional_full_source_records_is_readable():
+    payload = sample_incident().to_dict()
+    payload.pop("detector_event")
+    payload.pop("injection_result")
+
+    restored = IncidentPackage.from_dict(payload)
+
+    assert restored.detector_event is None
+    assert restored.injection_result is None
+
+
 def test_incident_rejects_probe_from_another_sensor_or_scenario():
     with pytest.raises(FaultContractError, match="must match incident"):
         sample_incident(

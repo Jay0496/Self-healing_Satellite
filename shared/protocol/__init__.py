@@ -11,6 +11,7 @@ from .faults import (
     IncidentPackage,
     RecoveryBundleManifest,
     SensorProbeReading,
+    SUPPORTED_PHYSICAL_FAULTS,
     incident_event_uid,
     scenario_id_for_fault,
 )
@@ -28,6 +29,7 @@ __all__ = [
     "SensorProbeReading",
     "IncidentPackage",
     "RecoveryBundleManifest",
+    "SUPPORTED_PHYSICAL_FAULTS",
     "incident_event_uid",
     "scenario_id_for_fault",
 ]

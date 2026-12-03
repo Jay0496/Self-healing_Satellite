@@ -14,17 +14,10 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
-SUPPORTED_SENSORS = frozenset({"ina219", "mpu6050", "bmp280"})
+from shared.protocol import SUPPORTED_PHYSICAL_FAULTS
+
 TRUSTED_MAX_RECOVERY_ATTEMPTS = 3
-SUPPORTED_PHYSICAL_FAULTS = {
-    "ina219": frozenset({
-        "power_down", "adc_disabled", "calibration", "zero_calibration",
-    }),
-    "mpu6050": frozenset({
-        "sleep", "accel_disabled", "x_disabled", "y_disabled", "z_disabled",
-    }),
-    "bmp280": frozenset({"sleep", "temp_disabled", "pressure_disabled"}),
-}
+SUPPORTED_SENSORS = frozenset(SUPPORTED_PHYSICAL_FAULTS)
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 
 

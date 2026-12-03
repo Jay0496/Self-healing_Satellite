@@ -79,3 +79,5 @@ def test_policy_fault_allowlist_matches_injector_catalog():
         sensor: frozenset(faults)
         for sensor, faults in FAULTS.items()
     } == SUPPORTED_PHYSICAL_FAULTS
+    with pytest.raises(TypeError):
+        SUPPORTED_PHYSICAL_FAULTS["ina219"] = frozenset()

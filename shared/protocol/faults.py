@@ -9,12 +9,22 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import PurePosixPath
+from types import MappingProxyType
 from typing import Any
 
 from .telemetry import PROTOCOL_VERSION, TelemetryRecord
 
 FAULT_PROTOCOL_VERSION = 1
 SENSOR_IDS = frozenset({"ina219", "mpu6050", "bmp280"})
+SUPPORTED_PHYSICAL_FAULTS = MappingProxyType({
+    "ina219": frozenset({
+        "power_down", "adc_disabled", "calibration", "zero_calibration",
+    }),
+    "mpu6050": frozenset({
+        "sleep", "accel_disabled", "x_disabled", "y_disabled", "z_disabled",
+    }),
+    "bmp280": frozenset({"sleep", "temp_disabled", "pressure_disabled"}),
+})
 PROBE_STATES = frozenset({"HEALTHY", "FAULTED", "READ_ERROR", "UNKNOWN"})
 INCIDENT_EVENTS = frozenset({"NO_SOLUTION", "NO_SOLUTION_AFTER_APPROVED_FIX"})
 DETECTION_EVENTS = frozenset({"ANOMALY_DETECTED", "ANOMALY_CLEARED"})
@@ -453,6 +463,8 @@ class IncidentPackage:
     probe_readings: tuple[SensorProbeReading, ...] = ()
     pre_fault_snapshot: dict[str, Any] | None = None
     evidence_refs: tuple[str, ...] = ()
+    detector_event: FaultDetectionEvent | None = None
+    injection_result: FaultInjectionResult | None = None
     schema_version: int = FAULT_PROTOCOL_VERSION
 
     def validate(self) -> None:
@@ -488,6 +500,22 @@ class IncidentPackage:
             reading.validate()
             if reading.scenario_id != self.scenario_id or reading.sensor_id != self.sensor_id:
                 raise FaultContractError("probe readings must match incident scenario and sensor")
+        if self.detector_event is not None:
+            if not isinstance(self.detector_event, FaultDetectionEvent):
+                raise FaultContractError("detector_event must be a FaultDetectionEvent")
+            self.detector_event.validate()
+            if self.detector_event.scenario_id != self.scenario_id:
+                raise FaultContractError("detector event must match incident scenario")
+        if self.injection_result is not None:
+            if not isinstance(self.injection_result, FaultInjectionResult):
+                raise FaultContractError("injection_result must be a FaultInjectionResult")
+            self.injection_result.validate()
+            if (
+                self.injection_result.scenario_id != self.scenario_id
+                or self.injection_result.sensor_id != self.sensor_id
+                or self.injection_result.physical_fault_id != self.physical_fault_id
+            ):
+                raise FaultContractError("injection result must match incident scenario and target")
         if self.pre_fault_snapshot is not None:
             _json_object("pre_fault_snapshot", self.pre_fault_snapshot)
         if not isinstance(self.evidence_refs, tuple) or len(self.evidence_refs) > MAX_EVIDENCE_REFS:
@@ -518,22 +546,30 @@ class IncidentPackage:
             "probe_readings": [reading.to_dict() for reading in self.probe_readings],
             "pre_fault_snapshot": self.pre_fault_snapshot,
             "evidence_refs": list(self.evidence_refs),
+            "detector_event": (
+                self.detector_event.to_dict() if self.detector_event is not None else None
+            ),
+            "injection_result": (
+                self.injection_result.to_dict() if self.injection_result is not None else None
+            ),
             "schema_version": self.schema_version,
         }
 
     @classmethod
     def from_dict(cls, payload: object) -> "IncidentPackage":
-        data = _require_keys(
-            "IncidentPackage",
-            payload,
-            {
-                "incident_id", "scenario_id", "event_type", "reason", "created_at",
-                "sensor_id", "signal", "simulated_fault", "physical_fault_id",
-                "fsm_version", "attempt_count", "anomaly_score", "threshold",
-                "active_bundle_id", "telemetry_window", "probe_readings",
-                "pre_fault_snapshot", "evidence_refs", "schema_version",
-            },
-        )
+        required = {
+            "incident_id", "scenario_id", "event_type", "reason", "created_at",
+            "sensor_id", "signal", "simulated_fault", "physical_fault_id",
+            "fsm_version", "attempt_count", "anomaly_score", "threshold",
+            "active_bundle_id", "telemetry_window", "probe_readings",
+            "pre_fault_snapshot", "evidence_refs", "schema_version",
+        }
+        optional = {"detector_event", "injection_result"}
+        if not isinstance(payload, dict) or not required <= set(payload) or set(payload) - (required | optional):
+            raise FaultContractError("IncidentPackage fields do not match schema")
+        data = dict(payload)
+        data.setdefault("detector_event", None)
+        data.setdefault("injection_result", None)
         if isinstance(data["probe_readings"], list):
             data["probe_readings"] = tuple(
                 SensorProbeReading.from_dict(item) for item in data["probe_readings"]
@@ -542,6 +578,10 @@ class IncidentPackage:
             data["telemetry_window"] = tuple(data["telemetry_window"])
         if isinstance(data["evidence_refs"], list):
             data["evidence_refs"] = tuple(data["evidence_refs"])
+        if isinstance(data["detector_event"], dict):
+            data["detector_event"] = FaultDetectionEvent.from_dict(data["detector_event"])
+        if isinstance(data["injection_result"], dict):
+            data["injection_result"] = FaultInjectionResult.from_dict(data["injection_result"])
         incident = cls(**data)
         incident.validate()
         return incident

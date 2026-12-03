@@ -103,6 +103,11 @@ def test_fsm_evidence_becomes_valid_idempotent_ground_event():
     assert package.signal == "Battery_Voltage"
     assert package.simulated_fault == "voltage_stuck"
     assert package.pre_fault_snapshot == {
+        "command_id": "command-1",
+        "occurred_at": "2026-12-02T10:00:02Z",
+        "status": "INJECTED",
+        "sensor_id": "ina219",
+        "physical_fault_id": "power_down",
         "register": 0,
         "original_value": 32767,
         "modified_value": 32760,
@@ -138,6 +143,18 @@ def test_incident_builder_marks_missing_model_attribution_without_guessing():
 
     assert package.signal == "unattributed"
     assert package.simulated_fault == "unattributed"
+
+
+def test_incident_preserves_detector_injector_sensor_disagreement():
+    details = fsm_details()
+    details["detector_event"]["sensor_id"] = "mpu6050"
+    details["reason"] = "DETECTOR_INJECTOR_SENSOR_MISMATCH"
+    event = build_incident_event(details, created_at="2026-12-02T10:00:04Z")
+    package = IncidentPackage.from_dict(json.loads(event["message"]))
+
+    assert package.sensor_id == "ina219"
+    assert package.injection_result.sensor_id == "ina219"
+    assert package.detector_event.sensor_id == "mpu6050"
 
 
 def test_fsm_incident_is_durably_queued_and_audited_once(tmp_path):
