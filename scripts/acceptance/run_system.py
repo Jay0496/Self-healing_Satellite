@@ -63,6 +63,7 @@ from shared.audit import AuditLog
 from shared.protocol import (
     FaultDetectionEvent,
     FaultInjectionResult,
+    INCIDENT_EVENTS,
     SensorProbeReading,
     TelemetryRecord,
     scenario_id_for_fault,
@@ -543,6 +544,18 @@ def run_acceptance(
 
     def event_sink(kind: str, details: dict[str, Any]) -> None:
         events.append({"kind": kind, "details": details})
+        state = f"FSM_{kind}" if kind in INCIDENT_EVENTS else kind
+        store.ingest_events([{
+            "event_uid": f"acc-{run_id}-{len(events)}",
+            "event_time": details.get("observed_at") or _utc_now(),
+            "state": state,
+            "message": json.dumps(
+                details,
+                allow_nan=False,
+                separators=(",", ":"),
+                sort_keys=True,
+            ),
+        }])
 
     def incident_sink(details: dict[str, Any]) -> None:
         nonlocal incident_event, job_uid
@@ -570,6 +583,7 @@ def run_acceptance(
         transform_id=f"fault_{physical_fault_id}_v1|acceptance",
         provenance="fault_injected",
     )
+    store.ingest([telemetry.to_dict()])
     detection = FaultDetectionEvent(
         event_id=f"det-{run_id}",
         run_id=run_id,
