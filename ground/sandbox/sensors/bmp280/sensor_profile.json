@@ -1,0 +1,7 @@
+{
+  "sensor_id": "bmp280",
+  "adapter_methods": ["read_sensor", "read_register", "write_register"],
+  "monitored_signals": ["temperature_c", "pressure_hpa"],
+  "supported_faults": ["sleep", "temp_disabled", "pressure_disabled"],
+  "health_policy": "mock fixture only; real Pi thresholds are not supplied"
+}

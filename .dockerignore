@@ -1,0 +1,11 @@
+**
+!.dockerignore
+!ground
+!ground/sandbox
+!ground/sandbox/Dockerfile
+!ground/sandbox/container_runner.py
+!ground/sandbox/sensors
+!ground/sandbox/sensors/**
+!flight
+!flight/fsm
+!flight/fsm/no_op_stub.py

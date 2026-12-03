@@ -1,0 +1,7 @@
+{
+  "sensor_id": "ina219",
+  "adapter_methods": ["read_sensor", "read_register", "write_register"],
+  "monitored_signals": ["bus_voltage_v", "current_ma", "power_mw"],
+  "supported_faults": ["power_down", "adc_disabled", "calibration", "zero_calibration"],
+  "health_policy": "mock fixture only; real Pi thresholds are not supplied"
+}

@@ -28,24 +28,7 @@ class SensorExpertProfile:
 
 def _operations(sensor_id: str) -> Mapping[str, tuple[str, ...]]:
     fault_ids = SUPPORTED_PHYSICAL_FAULTS[sensor_id]
-    if sensor_id == "ina219":
-        operations = (
-            "read_power_measurements",
-            "restore_pre_fault_register_snapshot",
-            "verify_power_measurements",
-        )
-    elif sensor_id == "mpu6050":
-        operations = (
-            "read_motion_measurements",
-            "restore_pre_fault_register_snapshot",
-            "verify_motion_measurements",
-        )
-    else:
-        operations = (
-            "read_environment_measurements",
-            "restore_pre_fault_register_snapshot",
-            "verify_environment_measurements",
-        )
+    operations = ("read_sensor", "read_register", "write_register")
     return MappingProxyType({
         fault_id: operations for fault_id in fault_ids
     })
