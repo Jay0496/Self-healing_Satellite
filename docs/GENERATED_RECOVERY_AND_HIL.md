@@ -101,6 +101,22 @@ Docker image for that sensor. The sandbox report records `PASS`, profile,
 immutable image digest, recovery/rules hashes, and counts. A candidate stops at
 `PENDING_OPERATOR_REVIEW`; sandbox success is not approval.
 
+Start the ground incident worker against the same SQLite database used by
+ground ingestion. It claims queued incidents, generates and sandboxes
+candidates, then stops at operator review:
+
+```bash
+python -m ground.diagnosis.worker \
+  --db ground/ingestion/received.sqlite3 \
+  --base-policy ground/diagnosis/base_fsm.json \
+  --candidates ground/diagnosis/candidates \
+  --mode live
+```
+
+`--mode live` reads the Gemini key from the ground host's root `.env` or
+environment only. Use `--once` to process the current queue once. The worker
+cannot approve, sign, transfer, or activate a candidate.
+
 Only a reviewed candidate is signed with the ground Ed25519 key. Transfer is
 file-only SCP over Tailscale SSH to:
 
@@ -135,6 +151,30 @@ passing sandbox report before atomically promoting the bundle and writing
 `active_bundle.json`. The previous pointer is retained in
 `active_bundle.previous.json`; `BundleInstaller.rollback()` restores it after
 re-verifying the retained files and signature.
+
+The Pi MQTT FSM runtime binds detector events, authenticated fault results,
+the real read-only probe, durable incident/audit queues, the staging receiver,
+and the fixed-path executor:
+
+```bash
+# Create this base file once; its version must match the ground agent's base.
+python -c 'from flight.fsm.policy import FSMPolicy; print(FSMPolicy(version="fsm-base").to_json())' \
+  > /etc/self-healing-satellite/base_fsm.json
+
+python -m flight.fsm.mqtt_runtime \
+  --mqtt-host 127.0.0.1 \
+  --base-policy /etc/self-healing-satellite/base_fsm.json \
+  --verify-key /etc/self-healing-satellite/recovery_verify.pem \
+  --staging-root /var/lib/self-healing-satellite/staging \
+  --bundle-root /var/lib/self-healing-satellite/bundles \
+  --db /var/lib/self-healing-satellite/flight.sqlite3
+```
+
+Use the same `--db` path for the store-and-forward collector so incident
+packages and audit rows are downlinked to the existing ground ingestion
+endpoint. After the FSM independently confirms `FIX_VERIFIED`, it publishes a
+non-retained scenario-clear message; the simulator only clears the matching
+latched fault on a subsequent frame.
 
 ## Acceptance and presentation
 
@@ -171,8 +211,10 @@ The current acceptance runner deliberately stops after HIL preflight with
 `HIL_RUNTIME_UNAVAILABLE`; a status snapshot alone is not a live control path.
 It will not send an injection request, use mock probes for HIL, or execute a
 hardware adapter on the invoking ground computer. The remaining integration
-must connect the Pi FSM runtime, live probe/injector results, human approval,
-SCP receiver, and simulator clear callback before this command can perform HIL.
+must connect the ground host's scenario controller and durable incident worker
+to the operator approval/signing and SCP transfer workflow, then supervise the
+Pi runtime and simulator through completion before this command can perform
+HIL.
 The scenario injector itself accepts authenticated requests automatically once
 the Pi service is configured in the lab-test profile; there is no per-fault
 confirmation. The operator still approves generated bundles. `--ground-mode
