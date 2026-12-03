@@ -79,7 +79,8 @@ class _Mpu6050Handle:
         self.device = device
 
     def read(self) -> Mapping[str, float]:
-        accel = self.device.get_accel_data()
+        # The library defaults to m/s^2; the probe contract and policy use g.
+        accel = self.device.get_accel_data(g=True)
         if not isinstance(accel, Mapping):
             raise TypeError("get_accel_data must return a mapping")
         x = _finite(accel["x"], "accel_x_g")
