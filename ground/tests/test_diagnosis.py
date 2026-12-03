@@ -180,6 +180,7 @@ def test_healthy_probe_selects_no_action_without_operations():
         (incident(probe_status="READ_ERROR"), "PHYSICAL_PROBE_NOT_HEALTHY_OR_FAULT_CONFIRMED"),
         (incident(include_injection=False), "INJECTOR_RESULT_REQUIRED"),
         (incident(include_snapshot=False), "PRE_FAULT_CONFIGURATION_SNAPSHOT_REQUIRED"),
+        (incident(include_telemetry=False), "SIMULATED_TELEMETRY_EVIDENCE_REQUIRED"),
         (incident(detector_sensor_id="mpu6050"), "CONTRADICTORY_DETECTOR_SENSOR"),
     ],
 )

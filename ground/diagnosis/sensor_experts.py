@@ -115,17 +115,34 @@ def analyze_incident(
         return no_solution("UNSUPPORTED_SENSOR_FAULT_PAIR")
     if package.signal not in profile.model_signals:
         return no_solution("UNMAPPED_MODEL_SIGNAL_FOR_SENSOR")
+    if not package.telemetry_window:
+        return no_solution("SIMULATED_TELEMETRY_EVIDENCE_REQUIRED")
+    matching_fault_samples = [
+        record for record in package.telemetry_window
+        if record.get("provenance") == "fault_injected"
+        and record.get("signal") == package.signal
+    ]
+    if not matching_fault_samples:
+        return no_solution("SIMULATED_FAULT_SIGNAL_NOT_CORROBORATED")
 
     detector = package.detector_event
+    if detector is None:
+        return no_solution("DETECTOR_RESULT_REQUIRED")
+    if detector.event_type != "ANOMALY_DETECTED" or detector.sensor_id is None:
+        return no_solution("DETECTOR_SENSOR_ATTRIBUTION_REQUIRED")
+    telemetry_sample_ids = {
+        record.get("sample_id")
+        for record in package.telemetry_window
+        if isinstance(record.get("sample_id"), str)
+    }
+    if not telemetry_sample_ids.intersection(detector.evidence_sample_ids):
+        return no_solution("DETECTOR_TELEMETRY_CORRELATION_MISSING")
     if (
-        detector is not None
-        and detector.sensor_id is not None
-        and detector.sensor_id != package.sensor_id
+        detector.sensor_id != package.sensor_id
     ):
         return no_solution("CONTRADICTORY_DETECTOR_SENSOR")
     if (
-        detector is not None
-        and detector.signal is not None
+        detector.signal is not None
         and detector.signal != package.signal
     ):
         return no_solution("CONTRADICTORY_DETECTOR_SIGNAL")

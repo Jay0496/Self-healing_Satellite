@@ -140,12 +140,11 @@ def test_valid_bundle_is_verified_promoted_and_atomically_activated(tmp_path):
     assert base_policy.version == "fsm-1"
 
 
-def test_installer_never_executes_recovery_source(tmp_path):
+def test_installer_never_executes_recovery_function(tmp_path):
     marker = tmp_path / "executed.txt"
     source = (
         "def recover(context, sensor_adapter):\n"
-        f"    open({str(marker)!r}, 'w').write('executed')\n"
-        "    return {'status': 'COMPLETED'}\n"
+        "    return 1 / 0\n"
     ).encode()
     _, verified, *_ = install_bundle(tmp_path, recovery_source=source)
 
@@ -297,6 +296,8 @@ def test_sandbox_report_must_pass_and_bind_exact_source_and_rules(tmp_path):
         b"def recover(context):\n    return None\n",
         b"async def recover(context, sensor_adapter):\n    return None\n",
         b"print('top-level side effect')\ndef recover(context, sensor_adapter):\n    return None\n",
+        b"def recover(context, sensor_adapter):\n    open('/tmp/file', 'w')\n    return {'status':'COMPLETED'}\n",
+        b"def recover(context, sensor_adapter):\n    import os\n    return {'status':'COMPLETED'}\n",
     ],
 )
 def test_fixed_recovery_entrypoint_signature_is_required(tmp_path, source):

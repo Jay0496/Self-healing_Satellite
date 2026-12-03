@@ -7,7 +7,6 @@ the narrowly scoped FSM policy change before promotion.
 
 from __future__ import annotations
 
-import ast
 import hashlib
 import json
 import os
@@ -25,6 +24,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from flight.fsm.policy import FSMPolicy, RecoveryRule, SUPPORTED_PHYSICAL_FAULTS
 from shared.protocol import FaultContractError, RecoveryBundleManifest
 from shared.security.channel import SecurityError
+from shared.security.recovery_source import RecoverySourceError, validate_recovery_source
 from shared.security.signing import verify_document
 
 MAX_ARCHIVE_BYTES = 200_000_000
@@ -377,39 +377,11 @@ class BundleInstaller:
     @staticmethod
     def _validate_recovery_entrypoint(source: bytes) -> None:
         try:
-            module = ast.parse(source, filename="recover.py")
-        except (SyntaxError, ValueError, UnicodeDecodeError) as exc:
+            validate_recovery_source(source, maximum_bytes=MAX_RECOVERY_SOURCE_BYTES)
+        except RecoverySourceError as exc:
             raise BundleInstallError(
-                "RECOVERY_ENTRYPOINT_INVALID", "recovery source is not valid Python"
+                "RECOVERY_ENTRYPOINT_INVALID", str(exc)
             ) from exc
-        if (
-            len(module.body) != 1
-            or not isinstance(module.body[0], ast.FunctionDef)
-            or module.body[0].name != "recover"
-        ):
-            raise BundleInstallError(
-                "RECOVERY_ENTRYPOINT_INVALID",
-                "recovery source must contain only one synchronous recover function",
-            )
-        function = module.body[0]
-        arguments = function.args
-        if (
-            [argument.arg for argument in arguments.args]
-            != ["context", "sensor_adapter"]
-            or any(argument.annotation is not None for argument in arguments.args)
-            or arguments.posonlyargs
-            or arguments.vararg is not None
-            or arguments.kwonlyargs
-            or arguments.kwarg is not None
-            or arguments.defaults
-            or arguments.kw_defaults
-            or function.decorator_list
-            or function.returns is not None
-        ):
-            raise BundleInstallError(
-                "RECOVERY_ENTRYPOINT_INVALID",
-                "recover must have exactly unannotated context and sensor_adapter parameters",
-            )
 
     @staticmethod
     def _validate_sandbox_report(

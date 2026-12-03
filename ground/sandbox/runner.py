@@ -14,6 +14,7 @@ from typing import Any
 
 from flight.fsm.policy import FSMPolicy
 from shared.protocol import SUPPORTED_PHYSICAL_FAULTS
+from shared.security.recovery_source import RecoverySourceError, validate_recovery_source
 
 MAX_SOURCE_BYTES = 256_000
 MAX_RULES_BYTES = 1_000_000
@@ -127,6 +128,10 @@ class DockerSandboxRunner:
             raise SandboxRunError("SOURCE_SIZE_LIMIT", "candidate recovery source is empty")
         if not rules_bytes:
             raise SandboxRunError("RULES_SIZE_LIMIT", "candidate FSM rules are empty")
+        try:
+            validate_recovery_source(source, maximum_bytes=MAX_SOURCE_BYTES)
+        except RecoverySourceError as exc:
+            raise SandboxRunError("INVALID_RECOVERY_SOURCE", str(exc)) from exc
         try:
             candidate_policy = FSMPolicy.from_json(rules_bytes)
         except (ValueError, TypeError) as exc:

@@ -44,3 +44,6 @@ docs/uhf_telemetry.csv
 *.key
 *.pem
 *.manifest.json
+
+# Ground-agent code candidates are local, generated artifacts
+ground/diagnosis/candidates/

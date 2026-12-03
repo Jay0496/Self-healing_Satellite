@@ -16,9 +16,24 @@ flight behavior.
 - `router.py` composes investigation and sensor routing. `coverage.py` lists all
   12 injector fault IDs. Every row remains `UNVALIDATED` until a reproducible
   scenario, physical probe, per-sensor sandbox suite, and generated fix pass.
+- `provider.py`, `generator.py`, and `manager.py` implement a structured
+  `gemini-3.5-flash-lite` code-authoring path and an explicitly labelled offline
+  fixture provider. Live mode loads the key only from the ground settings; the
+  author receives sanitized structured evidence, and the sandbox receives only
+  candidate source/rules. Shared static validation allows only the fixed
+  `recover(context, sensor_adapter)` entrypoint and adapter allowlist. A
+  successful candidate is marked
+  `PENDING_OPERATOR_REVIEW`; this manager cannot sign or activate it.
+- `GroundRecoveryAgent.process_queued_job()` claims only persisted
+  `NO_SOLUTION`/`NO_SOLUTION_AFTER_APPROVED_FIX` jobs from `GroundStore`; normal
+  anomaly events do not reach the model. A failed or unsupported diagnosis
+  leaves the incident unresolved; a review-ready candidate is stored before
+  its job is marked complete.
 
 The repository still lacks the Pi's real read-only reader path/output and
 verified healthy thresholds. Probe evidence currently means the configured
 `SensorProbe` policy classified a sample; it does not certify unprovided
-hardware thresholds. Candidate generation, Docker sandboxing, operator
-approval, and signing are separate gates.
+hardware thresholds. Install the additional ground-only SDK with
+`python -m pip install -r ground/requirements.txt`. Tests use the fixture
+provider and make no Gemini calls. Human approval and signing are separate
+gates.

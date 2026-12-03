@@ -33,6 +33,13 @@ checks the trusted no-op path. It does not access physical hardware. The report
 binds the exact recovery/FSM hashes and records the local image digest for the
 signed approval package.
 
+The candidate adapter surface is intentionally small:
+`read_sensor(sensor_id) -> {status, values, units}`,
+`read_register(sensor_id, register) -> int`, and
+`write_register(sensor_id, register, value) -> None`. Static source validation
+rejects imports, dynamic execution, filesystem/network helpers, loops, and
+adapter methods outside this allowlist; Docker isolation remains mandatory.
+
 These are mock-register fixtures, not proof of actual INA219/MPU6050/BMP280
 healthy ranges. The Pi reader path and thresholds remain unverified. Run the
 host-side runner tests without Docker using:
