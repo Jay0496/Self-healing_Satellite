@@ -9,7 +9,8 @@ unresolved incident safely.
 
 - `policy.py` contains a bounded JSON ruleset. A rule is bound to an allowlisted
   sensor/fault pair and the fixed `recovery/<sensor_id>/recover.py` path.
-  `NO_OP_STUB`, state limits, and engine code are not policy fields.
+  `NO_OP_STUB`, the trusted retry limit, state limits, and engine code are not
+  model-editable policy fields.
 - `engine.py` correlates detector, injector, and probe records by `scenario_id`.
   An unpaired, cleared, unmapped, or below-threshold detector event uses the
   trusted `NO_OP_STUB`. A known fix runs only after the detector and injection
@@ -26,9 +27,15 @@ unresolved incident safely.
   waits for a fresh matching probe; an old pre-approval fault reading is not
   enough to execute the bundle.
 - The engine accepts a `RecoveryExecutor` interface but does not dynamically
-  import or execute a model-provided path. The signed bundle installer and
-  fixed-path executor are separate implementation steps; callers must verify
-  approval, signature, hashes, and sandbox report before activating a rule.
+  import or execute a model-provided path. The ground signer must sign only
+  after human review; the fixed-path executor remains a separate
+  implementation step.
+- `bundle_installer.py` implements the edge verification step: it accepts only a
+  signed manifest and gzip tar with the exact rules/report/recovery files,
+  checks the signed base version, incident, sensor/fault, source/rules hashes,
+  and passing sandbox report, then atomically promotes the bundle and pointer.
+  Prior approved bundles remain available for verified rollback. Installation
+  and rollback never import or execute recovery source.
 
 Run the deterministic unit tests with:
 

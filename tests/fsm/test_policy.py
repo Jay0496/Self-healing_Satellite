@@ -63,6 +63,17 @@ def test_policy_rejects_duplicate_rules_and_unknown_schema():
         FSMPolicy.from_dict(payload)
 
 
+def test_generated_rules_cannot_lower_or_raise_the_trusted_retry_limit():
+    policy = FSMPolicy(version="fsm-1")
+
+    with pytest.raises(FSMPolicyError, match="trusted retry limit"):
+        policy.with_rule(rule(max_attempts=2), version="fsm-2")
+
+    active = FSMPolicy(version="fsm-1", rules=(rule(max_attempts=2),))
+    with pytest.raises(FSMPolicyError, match="trusted retry limit"):
+        active.with_rule(rule(max_attempts=3), version="fsm-2")
+
+
 def test_policy_fault_allowlist_matches_injector_catalog():
     assert {
         sensor: frozenset(faults)

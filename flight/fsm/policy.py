@@ -15,6 +15,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 SUPPORTED_SENSORS = frozenset({"ina219", "mpu6050", "bmp280"})
+TRUSTED_MAX_RECOVERY_ATTEMPTS = 3
 SUPPORTED_PHYSICAL_FAULTS = {
     "ina219": frozenset({
         "power_down", "adc_disabled", "calibration", "zero_calibration",
@@ -67,7 +68,7 @@ class RecoveryRule:
             raise FSMPolicyError("recovery_entrypoint must use the fixed sensor bundle path")
         if isinstance(self.max_attempts, bool) or not isinstance(self.max_attempts, int):
             raise FSMPolicyError("max_attempts must be an integer")
-        if not 1 <= self.max_attempts <= 3:
+        if not 1 <= self.max_attempts <= TRUSTED_MAX_RECOVERY_ATTEMPTS:
             raise FSMPolicyError("max_attempts must be in [1, 3]")
         if isinstance(self.verify_samples, bool) or not isinstance(self.verify_samples, int):
             raise FSMPolicyError("verify_samples must be an integer")
@@ -162,6 +163,21 @@ class FSMPolicy:
 
     def with_rule(self, rule: RecoveryRule, *, version: str) -> "FSMPolicy":
         rule.validate()
+        current_rule = next(
+            (
+                item for item in self.rules
+                if (item.sensor_id, item.physical_fault_id)
+                == (rule.sensor_id, rule.physical_fault_id)
+            ),
+            None,
+        )
+        trusted_attempt_limit = (
+            current_rule.max_attempts
+            if current_rule is not None
+            else TRUSTED_MAX_RECOVERY_ATTEMPTS
+        )
+        if rule.max_attempts != trusted_attempt_limit:
+            raise FSMPolicyError("generated rule cannot change the trusted retry limit")
         retained = tuple(
             item for item in self.rules
             if (item.sensor_id, item.physical_fault_id)
