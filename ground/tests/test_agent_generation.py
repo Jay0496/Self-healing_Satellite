@@ -314,7 +314,17 @@ def test_agent_claims_and_completes_only_durable_unresolved_incident_jobs(tmp_pa
             "SELECT status FROM incident_jobs WHERE event_uid=?",
             (event_uid,),
         ).fetchone()[0]
+        run = store.db.execute(
+            """SELECT status, sandbox_status, provider_mode, provider_model
+               FROM agent_runs WHERE event_uid=?""",
+            (event_uid,),
+        ).fetchone()
+        incident_status = store.db.execute(
+            "SELECT status FROM incidents WHERE incident_id='incident-1'"
+        ).fetchone()[0]
     assert status == "DONE"
+    assert run == ("READY_FOR_REVIEW", "PASS", "fixture", "fixture-template-v1")
+    assert incident_status == "CANDIDATE_READY"
     store.db.close()
 
 

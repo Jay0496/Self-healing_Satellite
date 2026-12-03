@@ -15,6 +15,7 @@ from ground.approvals.bundle_approval import (
     BundleApprovalError,
     BundleApprovalService,
 )
+from ground.approvals.lifecycle import GroundLifecycleAudit
 from ground.approvals.scp_transfer import (
     BundleTransferError,
     transfer_approved_bundle,
@@ -381,3 +382,51 @@ def test_non_tailnet_host_and_tampered_package_are_rejected_before_scp(
         )
     assert error.value.reason == "APPROVED_BUNDLE_SIZE_MISMATCH"
     assert commands == []
+
+class LifecycleStoreStub:
+    def __init__(self):
+        self.records = []
+
+    def record_bundle_approval(self, **kwargs):
+        self.records.append(kwargs)
+
+
+def test_lifecycle_audit_records_the_decision_without_changing_the_audit_chain():
+    audit = AuditStub()
+    store = LifecycleStoreStub()
+    wrapper = GroundLifecycleAudit(audit, store)
+
+    entry = wrapper.append(
+        "RECOVERY_BUNDLE_APPROVED",
+        {
+            "bundle_id": "bundle-approval-1",
+            "incident_id": "incident-approval-1",
+            "scenario_id": "scenario-approval-1",
+            "sensor_id": "ina219",
+            "physical_fault_id": "power_down",
+            "base_fsm_version": "fsm-base",
+            "fsm_version": "fsm-target",
+            "recovery_sha256": "a" * 64,
+            "package_sha256": "b" * 64,
+            "approved_by": "operator-test",
+            "approved_at": "2026-12-02T10:00:00Z",
+        },
+    )
+
+    assert entry == {"entry_uid": "audit-1"}
+    assert audit.entries[0][0] == "RECOVERY_BUNDLE_APPROVED"
+    assert store.records[0]["approval_status"] == "APPROVED_SIGNED"
+    assert store.records[0]["bundle_id"] == "bundle-approval-1"
+
+    wrapper.append(
+        "RECOVERY_BUNDLE_REJECTED",
+        {
+            "bundle_id": "bundle-approval-2",
+            "incident_id": "incident-approval-1",
+            "approved_by": "operator-test",
+        },
+    )
+    assert store.records[1]["approval_status"] == "REJECTED"
+
+    wrapper.append("SOME_OTHER_EVENT", {"bundle_id": "ignored"})
+    assert len(store.records) == 2

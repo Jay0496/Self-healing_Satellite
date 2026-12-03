@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -18,6 +19,17 @@ from shared.protocol import INCIDENT_EVENTS, IncidentPackage, incident_event_uid
 from shared.security import KeyMaterialError, SecurityError, open_channel
 
 MAX_EVENT_MESSAGE_BYTES = 1_000_000
+_SAFE_INCIDENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_AGENT_INCIDENT_STATUS = {
+    "READY_FOR_REVIEW": "CANDIDATE_READY",
+    "REJECTED_SANDBOX": "SANDBOX_REJECTED",
+    "NO_CANDIDATE": "NO_CANDIDATE",
+    "GENERATION_FAILED": "AGENT_FAILED",
+    "BLOCKED": "AGENT_BLOCKED",
+    "ARTIFACT_COLLISION": "AGENT_FAILED",
+    "ARTIFACT_PATH_REJECTED": "AGENT_FAILED",
+    "WORKER_ERROR": "AGENT_FAILED",
+}
 
 
 def utc_now():
@@ -39,7 +51,8 @@ class GroundStore:
             self.db.execute("""CREATE TABLE IF NOT EXISTS incidents (
                 incident_id TEXT PRIMARY KEY, scenario_id TEXT NOT NULL,
                 latest_event_type TEXT NOT NULL, ground_generation INTEGER NOT NULL,
-                status TEXT NOT NULL, received_at TEXT NOT NULL, package TEXT NOT NULL)""")
+                status TEXT NOT NULL, received_at TEXT NOT NULL, package TEXT NOT NULL,
+                resolved_at TEXT)""")
             self.db.execute("""CREATE TABLE IF NOT EXISTS incident_events (
                 event_uid TEXT PRIMARY KEY, incident_id TEXT NOT NULL,
                 event_type TEXT NOT NULL, ground_generation INTEGER NOT NULL,
@@ -49,6 +62,30 @@ class GroundStore:
                 event_type TEXT NOT NULL, status TEXT NOT NULL,
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
                 package TEXT NOT NULL)""")
+            self.db.execute("""CREATE TABLE IF NOT EXISTS agent_runs (
+                event_uid TEXT PRIMARY KEY, incident_id TEXT NOT NULL,
+                bundle_id TEXT, status TEXT NOT NULL, reason_code TEXT,
+                sensor_id TEXT, physical_fault_id TEXT,
+                provider_mode TEXT, provider_model TEXT,
+                sandbox_status TEXT, sandbox_passed INTEGER, sandbox_failed INTEGER,
+                sandbox_skipped INTEGER, sandbox_image_digest TEXT, sandbox_report TEXT,
+                candidate_path TEXT, recorded_at TEXT NOT NULL)""")
+            self.db.execute("""CREATE TABLE IF NOT EXISTS recovery_bundles (
+                bundle_id TEXT PRIMARY KEY, incident_id TEXT NOT NULL,
+                scenario_id TEXT, sensor_id TEXT, physical_fault_id TEXT,
+                base_fsm_version TEXT, fsm_version TEXT,
+                recovery_sha256 TEXT, package_sha256 TEXT,
+                approval_status TEXT NOT NULL DEFAULT 'UNKNOWN',
+                approved_by TEXT, approved_at TEXT,
+                transfer_status TEXT, transferred_at TEXT,
+                tailscale_host TEXT, remote_archive TEXT,
+                activation_status TEXT, activated_at TEXT, activation_target TEXT,
+                retry_status TEXT, updated_at TEXT NOT NULL)""")
+            incident_columns = {
+                row[1] for row in self.db.execute("PRAGMA table_info(incidents)")
+            }
+            if "resolved_at" not in incident_columns:
+                self.db.execute("ALTER TABLE incidents ADD COLUMN resolved_at TEXT")
 
     def ingest(self, records: list[dict]) -> list[str]:
         ids = []
@@ -150,15 +187,16 @@ class GroundStore:
                     self.db.execute(
                         """INSERT INTO incidents
                            (incident_id, scenario_id, latest_event_type, ground_generation,
-                            status, received_at, package)
-                           VALUES (?, ?, ?, ?, 'UNRESOLVED', ?, ?)
+                            status, received_at, package, resolved_at)
+                           VALUES (?, ?, ?, ?, 'UNRESOLVED', ?, ?, NULL)
                            ON CONFLICT(incident_id) DO UPDATE SET
                              scenario_id=excluded.scenario_id,
                              latest_event_type=excluded.latest_event_type,
                              ground_generation=excluded.ground_generation,
                              status='UNRESOLVED',
                              received_at=excluded.received_at,
-                             package=excluded.package
+                             package=excluded.package,
+                             resolved_at=NULL
                            WHERE excluded.ground_generation >= incidents.ground_generation""",
                         (
                             package.incident_id, package.scenario_id, package.event_type,
@@ -175,8 +213,53 @@ class GroundStore:
                             received_at, received_at, package_json,
                         ),
                     )
+                elif package is None and cursor.rowcount == 1:
+                    if event["state"] in {"FIX_VERIFIED", "FIX_NOT_NEEDED"}:
+                        self._close_incident_from_event_locked(
+                            event["message"], event["event_time"]
+                        )
                 ids.append(event["event_uid"])
         return ids
+
+    def _close_incident_from_event_locked(self, message: str, event_time: str) -> None:
+        """Close the matching incident when a verified fix event arrives."""
+        try:
+            details = json.loads(message)
+        except (json.JSONDecodeError, RecursionError):
+            return
+        if not isinstance(details, dict):
+            return
+        incident_id = details.get("incident_id")
+        if (
+            not isinstance(incident_id, str)
+            or not _SAFE_INCIDENT_ID_RE.fullmatch(incident_id)
+        ):
+            return
+        self._set_incident_status_locked(
+            incident_id, "RESOLVED", resolved_at=event_time
+        )
+
+    def _set_incident_status_locked(
+        self,
+        incident_id: str,
+        status: str,
+        *,
+        resolved_at: str | None = None,
+    ) -> bool:
+        """Update one incident without downgrading an already resolved incident."""
+        row = self.db.execute(
+            "SELECT status FROM incidents WHERE incident_id=?", (incident_id,)
+        ).fetchone()
+        if row is None:
+            return False
+        if row[0] == "RESOLVED" and status != "UNRESOLVED":
+            return False
+        next_resolved_at = resolved_at if status == "RESOLVED" else None
+        self.db.execute(
+            "UPDATE incidents SET status=?, resolved_at=? WHERE incident_id=?",
+            (status, next_resolved_at, incident_id),
+        )
+        return True
 
     def count(self):
         with self.lock:
@@ -237,6 +320,232 @@ class GroundStore:
                 (status, utc_now(), event_uid),
             )
             return cursor.rowcount == 1
+
+    def record_agent_run(
+        self,
+        *,
+        event_uid: str,
+        incident_id: str,
+        status: str,
+        bundle_id: str | None = None,
+        reason_code: str | None = None,
+        sensor_id: str | None = None,
+        physical_fault_id: str | None = None,
+        provider_mode: str | None = None,
+        provider_model: str | None = None,
+        sandbox_report: dict | None = None,
+        candidate_path: str | None = None,
+    ) -> None:
+        """Persist one agent disposition for Grafana read models."""
+        report = sandbox_report if isinstance(sandbox_report, dict) else None
+        report_json = None
+        if report is not None:
+            try:
+                report_json = json.dumps(
+                    report,
+                    allow_nan=False,
+                    separators=(",", ":"),
+                    sort_keys=True,
+                )
+            except (TypeError, ValueError):
+                report_json = None
+        sandbox_status = report.get("status") if report else None
+        sandbox_passed = report.get("passed") if report else None
+        sandbox_failed = report.get("failed") if report else None
+        sandbox_skipped = report.get("skipped") if report else None
+        sandbox_image_digest = report.get("image_digest") if report else None
+        if type(sandbox_passed) is not int:
+            sandbox_passed = None
+        if type(sandbox_failed) is not int:
+            sandbox_failed = None
+        if type(sandbox_skipped) is not int:
+            sandbox_skipped = None
+        if not isinstance(sandbox_status, str):
+            sandbox_status = None
+        if not isinstance(sandbox_image_digest, str):
+            sandbox_image_digest = None
+        now = utc_now()
+        with self.lock, self.db:
+            self.db.execute(
+                """INSERT INTO agent_runs
+                   (event_uid, incident_id, bundle_id, status, reason_code,
+                    sensor_id, physical_fault_id, provider_mode, provider_model,
+                    sandbox_status, sandbox_passed, sandbox_failed, sandbox_skipped,
+                    sandbox_image_digest, sandbox_report, candidate_path, recorded_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(event_uid) DO UPDATE SET
+                     bundle_id=excluded.bundle_id,
+                     status=excluded.status,
+                     reason_code=excluded.reason_code,
+                     sensor_id=excluded.sensor_id,
+                     physical_fault_id=excluded.physical_fault_id,
+                     provider_mode=excluded.provider_mode,
+                     provider_model=excluded.provider_model,
+                     sandbox_status=excluded.sandbox_status,
+                     sandbox_passed=excluded.sandbox_passed,
+                     sandbox_failed=excluded.sandbox_failed,
+                     sandbox_skipped=excluded.sandbox_skipped,
+                     sandbox_image_digest=excluded.sandbox_image_digest,
+                     sandbox_report=excluded.sandbox_report,
+                     candidate_path=excluded.candidate_path,
+                     recorded_at=excluded.recorded_at""",
+                (
+                    event_uid, incident_id, bundle_id, status, reason_code,
+                    sensor_id, physical_fault_id, provider_mode, provider_model,
+                    sandbox_status, sandbox_passed, sandbox_failed, sandbox_skipped,
+                    sandbox_image_digest, report_json, candidate_path, now,
+                ),
+            )
+            incident_status = _AGENT_INCIDENT_STATUS.get(status)
+            if incident_status is not None:
+                self._set_incident_status_locked(incident_id, incident_status)
+
+    def record_bundle_approval(
+        self,
+        *,
+        bundle_id: str,
+        incident_id: str,
+        approval_status: str,
+        scenario_id: str | None = None,
+        sensor_id: str | None = None,
+        physical_fault_id: str | None = None,
+        base_fsm_version: str | None = None,
+        fsm_version: str | None = None,
+        recovery_sha256: str | None = None,
+        package_sha256: str | None = None,
+        approved_by: str | None = None,
+        approved_at: str | None = None,
+    ) -> None:
+        """Persist the human approval/rejection decision for one bundle."""
+        now = utc_now()
+        with self.lock, self.db:
+            self.db.execute(
+                """INSERT INTO recovery_bundles
+                   (bundle_id, incident_id, scenario_id, sensor_id, physical_fault_id,
+                    base_fsm_version, fsm_version, recovery_sha256, package_sha256,
+                    approval_status, approved_by, approved_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(bundle_id) DO UPDATE SET
+                     incident_id=excluded.incident_id,
+                     scenario_id=COALESCE(excluded.scenario_id, scenario_id),
+                     sensor_id=COALESCE(excluded.sensor_id, sensor_id),
+                     physical_fault_id=COALESCE(excluded.physical_fault_id, physical_fault_id),
+                     base_fsm_version=COALESCE(excluded.base_fsm_version, base_fsm_version),
+                     fsm_version=COALESCE(excluded.fsm_version, fsm_version),
+                     recovery_sha256=COALESCE(excluded.recovery_sha256, recovery_sha256),
+                     package_sha256=COALESCE(excluded.package_sha256, package_sha256),
+                     approval_status=excluded.approval_status,
+                     approved_by=excluded.approved_by,
+                     approved_at=excluded.approved_at,
+                     updated_at=excluded.updated_at""",
+                (
+                    bundle_id, incident_id, scenario_id, sensor_id, physical_fault_id,
+                    base_fsm_version, fsm_version, recovery_sha256, package_sha256,
+                    approval_status, approved_by, approved_at, now,
+                ),
+            )
+            self._set_incident_status_locked(
+                incident_id,
+                "APPROVED" if approval_status == "APPROVED_SIGNED" else "REJECTED",
+            )
+
+    def record_bundle_transfer(
+        self,
+        *,
+        bundle_id: str,
+        incident_id: str,
+        transfer_status: str = "TRANSFERRED",
+        scenario_id: str | None = None,
+        sensor_id: str | None = None,
+        physical_fault_id: str | None = None,
+        base_fsm_version: str | None = None,
+        fsm_version: str | None = None,
+        package_sha256: str | None = None,
+        tailscale_host: str | None = None,
+        remote_archive: str | None = None,
+        transferred_at: str | None = None,
+    ) -> None:
+        """Persist the file-only SCP transfer result for one bundle."""
+        now = utc_now()
+        with self.lock, self.db:
+            self.db.execute(
+                """INSERT INTO recovery_bundles
+                   (bundle_id, incident_id, scenario_id, sensor_id, physical_fault_id,
+                    base_fsm_version, fsm_version, package_sha256, approval_status,
+                    transfer_status, transferred_at, tailscale_host, remote_archive,
+                    updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'UNKNOWN', ?, ?, ?, ?, ?)
+                   ON CONFLICT(bundle_id) DO UPDATE SET
+                     scenario_id=COALESCE(excluded.scenario_id, scenario_id),
+                     sensor_id=COALESCE(excluded.sensor_id, sensor_id),
+                     physical_fault_id=COALESCE(excluded.physical_fault_id, physical_fault_id),
+                     base_fsm_version=COALESCE(excluded.base_fsm_version, base_fsm_version),
+                     fsm_version=COALESCE(excluded.fsm_version, fsm_version),
+                     package_sha256=COALESCE(excluded.package_sha256, package_sha256),
+                     transfer_status=excluded.transfer_status,
+                     transferred_at=excluded.transferred_at,
+                     tailscale_host=excluded.tailscale_host,
+                     remote_archive=excluded.remote_archive,
+                     updated_at=excluded.updated_at""",
+                (
+                    bundle_id, incident_id, scenario_id, sensor_id, physical_fault_id,
+                    base_fsm_version, fsm_version, package_sha256, transfer_status,
+                    transferred_at or now, tailscale_host, remote_archive, now,
+                ),
+            )
+            self._set_incident_status_locked(incident_id, "TRANSFERRED")
+
+    def record_bundle_activation(
+        self,
+        *,
+        bundle_id: str,
+        activation_status: str,
+        activated_at: str | None = None,
+        activation_target: str | None = None,
+        retry_status: str | None = None,
+    ) -> bool:
+        """Persist an edge activation/retry outcome for an already-known bundle."""
+        now = utc_now()
+        with self.lock, self.db:
+            cursor = self.db.execute(
+                """UPDATE recovery_bundles
+                   SET activation_status=?, activated_at=?, activation_target=?,
+                       retry_status=COALESCE(?, retry_status), updated_at=?
+                   WHERE bundle_id=?""",
+                (
+                    activation_status, activated_at or now, activation_target,
+                    retry_status, now, bundle_id,
+                ),
+            )
+            if cursor.rowcount != 1:
+                return False
+            row = self.db.execute(
+                "SELECT incident_id FROM recovery_bundles WHERE bundle_id=?",
+                (bundle_id,),
+            ).fetchone()
+            if row is not None:
+                self._set_incident_status_locked(row[0], "ACTIVATED")
+            return True
+
+    def record_bundle_retry(self, *, bundle_id: str, retry_status: str) -> bool:
+        """Persist the post-activation retry outcome for one bundle."""
+        with self.lock, self.db:
+            cursor = self.db.execute(
+                "UPDATE recovery_bundles SET retry_status=?, updated_at=? WHERE bundle_id=?",
+                (retry_status, utc_now(), bundle_id),
+            )
+            if cursor.rowcount != 1:
+                return False
+            if retry_status in {"FIX_VERIFIED", "RECOVERY_SUCCEEDED"}:
+                row = self.db.execute(
+                    "SELECT incident_id FROM recovery_bundles WHERE bundle_id=?",
+                    (bundle_id,),
+                ).fetchone()
+                if row is not None:
+                    self._set_incident_status_locked(
+                        row[0], "RESOLVED", resolved_at=utc_now()
+                    )
+            return True
 
 
 def main():

@@ -44,6 +44,8 @@ class CandidateJobResult:
     reason_code: str | None = None
     sandbox_report: dict[str, Any] | None = None
     diagnosis: dict[str, Any] | None = None
+    provider_mode: str | None = None
+    provider_model: str | None = None
 
 
 class GroundRecoveryAgent:
@@ -175,6 +177,23 @@ class GroundRecoveryAgent:
                 base_policy,
                 audit_entries=audit_entries,
             )
+            store.record_agent_run(
+                event_uid=event_uid,
+                incident_id=result.incident_id,
+                status=result.status,
+                bundle_id=result.bundle_id,
+                reason_code=result.reason_code,
+                sensor_id=package.sensor_id,
+                physical_fault_id=package.physical_fault_id,
+                provider_mode=result.provider_mode,
+                provider_model=result.provider_model,
+                sandbox_report=result.sandbox_report,
+                candidate_path=(
+                    str(result.candidate_dir)
+                    if result.candidate_dir is not None
+                    else None
+                ),
+            )
             completed = result.status in {
                 "READY_FOR_REVIEW",
                 "REJECTED_SANDBOX",
@@ -182,7 +201,16 @@ class GroundRecoveryAgent:
             }
             store.finish_incident_job(event_uid, success=completed)
             return result
-        except Exception:
+        except Exception as exc:
+            try:
+                store.record_agent_run(
+                    event_uid=event_uid,
+                    incident_id=job["incident_id"],
+                    status="WORKER_ERROR",
+                    reason_code=type(exc).__name__,
+                )
+            except Exception:
+                pass
             store.finish_incident_job(event_uid, success=False)
             raise
 
@@ -335,4 +363,6 @@ class GroundRecoveryAgent:
             reason_code=reason_code,
             sandbox_report=report,
             diagnosis=diagnosis,
+            provider_mode=candidate.provider_mode,
+            provider_model=candidate.provider_model,
         )

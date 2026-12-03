@@ -96,6 +96,7 @@ class PreparedBundle:
             "recovery_entrypoint": self.recovery_entrypoint,
             "package_sha256": self.package_sha256,
             "test_report_sha256": self.test_report_sha256,
+            "recovery_sha256": hashlib.sha256(self.source).hexdigest(),
             "incident_evidence_sha256": self.incident_evidence_sha256,
             "diagnosis_sha256": self.diagnosis_sha256,
             "image_digest": self.image_digest,

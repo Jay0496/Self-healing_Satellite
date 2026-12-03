@@ -660,11 +660,37 @@ def run_acceptance(
         )
         if approved.status != "APPROVED_SIGNED" or approved.directory is None:
             raise AssertionError("test signer did not produce a signed bundle")
+        store.record_bundle_approval(
+            bundle_id=prepared.bundle_id,
+            incident_id=prepared.incident_id,
+            scenario_id=prepared.scenario_id,
+            sensor_id=prepared.sensor_id,
+            physical_fault_id=prepared.physical_fault_id,
+            base_fsm_version=prepared.base_fsm_version,
+            fsm_version=prepared.fsm_version,
+            recovery_sha256=hashlib.sha256(prepared.source).hexdigest(),
+            package_sha256=prepared.package_sha256,
+            approval_status=approved.status,
+            approved_by=TEST_SIGNER,
+            approved_at=(approved.signed_manifest or {}).get("approved_at"),
+        )
         mark("approval_signing", "PASS", current_phase_started)
         require_time("transfer")
 
         current_phase, current_phase_started = "transfer", time.monotonic()
         transferred = _copy_transfer(approved, staging_root)
+        store.record_bundle_transfer(
+            bundle_id=prepared.bundle_id,
+            incident_id=prepared.incident_id,
+            scenario_id=prepared.scenario_id,
+            sensor_id=prepared.sensor_id,
+            physical_fault_id=prepared.physical_fault_id,
+            base_fsm_version=prepared.base_fsm_version,
+            fsm_version=prepared.fsm_version,
+            package_sha256=prepared.package_sha256,
+            tailscale_host="local-acceptance-staging",
+            remote_archive=str(transferred["archive"]),
+        )
         mark("transfer", "PASS", current_phase_started)
         require_time("installation")
 
@@ -690,6 +716,13 @@ def run_acceptance(
             policy_version=verified.policy.version,
             scenario_id=scenario_id,
         )
+        if not store.record_bundle_activation(
+            bundle_id=verified.manifest.bundle_id,
+            activation_status="ACTIVE",
+            activated_at=_utc_now(),
+            activation_target=str(edge_root),
+        ):
+            raise AssertionError("activation was not recorded in the ground lifecycle store")
         mark("install_activation", "PASS", current_phase_started)
         require_time("retry")
 
@@ -725,6 +758,11 @@ def run_acceptance(
             raise AssertionError(
                 "simulated telemetry was not cleared exactly once after FIX_VERIFIED"
             )
+        if not store.record_bundle_retry(
+            bundle_id=verified.manifest.bundle_id,
+            retry_status="FIX_VERIFIED",
+        ):
+            raise AssertionError("retry outcome was not recorded in the ground lifecycle store")
         mark("probe_verification", "PASS", current_phase_started)
         require_time("report")
 

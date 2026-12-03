@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -13,6 +14,8 @@ from ground.approvals.bundle_approval import (
     BundleApprovalService,
     PreparedBundle,
 )
+from ground.approvals.lifecycle import GroundLifecycleAudit
+from ground.ingestion.receiver import GroundStore
 from shared.audit import AuditLog
 from shared.security.keystore import KeyMaterialError, load_signing_key
 
@@ -88,18 +91,26 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=Path("ground/storage/operator_audit.sqlite3"),
     )
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=Path("ground/ingestion/received.sqlite3"),
+        help="Ground store used by the dashboard lifecycle views",
+    )
     parser.add_argument("--secrets", default=None)
     args = parser.parse_args(argv)
 
     audit = None
+    store = None
     try:
         signing_key = load_signing_key(args.secrets)
         audit = AuditLog(args.audit_db, chain_prefix="ground", actor="bundle-approver")
+        store = GroundStore(args.db)
         service = BundleApprovalService(
             candidates_root=args.candidates_root,
             output_root=args.output_root,
             signing_key=signing_key,
-            audit=audit,
+            audit=GroundLifecycleAudit(audit, store),
         )
         prepared = service.prepare_candidate(args.candidate)
         print(_present(prepared), flush=True)
@@ -120,13 +131,15 @@ def main(argv: list[str] | None = None) -> int:
             flush=True,
         )
         return 0
-    except (BundleApprovalError, KeyMaterialError, OSError, EOFError) as exc:
+    except (BundleApprovalError, KeyMaterialError, OSError, EOFError, sqlite3.Error) as exc:
         reason = getattr(exc, "reason", type(exc).__name__)
         print(f"[APPROVAL] BLOCKED {reason}", file=sys.stderr, flush=True)
         return 2
     finally:
         if audit is not None:
             audit.close()
+        if store is not None:
+            store.db.close()
 
 
 if __name__ == "__main__":

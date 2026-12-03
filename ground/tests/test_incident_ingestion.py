@@ -123,6 +123,78 @@ def test_late_older_generation_does_not_replace_latest_incident(tmp_path):
     store.db.close()
 
 
+def test_fix_verified_closes_incident_and_bundle_lifecycle_is_queryable(tmp_path):
+    store = GroundStore(Path(tmp_path) / "ground.sqlite3")
+    store.ingest_events([build_event()])
+
+    store.ingest_events([{
+        "event_uid": "fix-verified-1",
+        "event_time": "2026-12-02T10:05:00Z",
+        "state": "FIX_VERIFIED",
+        "message": json.dumps({
+            "incident_id": "incident-1",
+            "scenario_id": "scenario-1",
+        }),
+    }])
+
+    with store.lock:
+        row = store.db.execute(
+            "SELECT status, resolved_at FROM incidents WHERE incident_id='incident-1'"
+        ).fetchone()
+    assert row == ("RESOLVED", "2026-12-02T10:05:00Z")
+
+    store.record_bundle_approval(
+        bundle_id="bundle-1",
+        incident_id="incident-1",
+        scenario_id="scenario-1",
+        sensor_id="ina219",
+        physical_fault_id="power_down",
+        base_fsm_version="fsm-base",
+        fsm_version="fsm-next",
+        recovery_sha256="a" * 64,
+        package_sha256="b" * 64,
+        approval_status="APPROVED_SIGNED",
+        approved_by="operator-test",
+        approved_at="2026-12-02T10:06:00Z",
+    )
+    store.record_bundle_transfer(
+        bundle_id="bundle-1",
+        incident_id="incident-1",
+        scenario_id="scenario-1",
+        sensor_id="ina219",
+        physical_fault_id="power_down",
+        base_fsm_version="fsm-base",
+        fsm_version="fsm-next",
+        package_sha256="b" * 64,
+        tailscale_host="pi.example.ts.net",
+        remote_archive="/var/lib/self-healing-satellite/staging/bundle-1.tar.gz",
+    )
+    assert store.record_bundle_activation(
+        bundle_id="bundle-1",
+        activation_status="ACTIVE",
+        activation_target="/var/lib/self-healing-satellite/bundles",
+    )
+    assert store.record_bundle_retry(bundle_id="bundle-1", retry_status="FIX_VERIFIED")
+    assert not store.record_bundle_activation(
+        bundle_id="missing-bundle", activation_status="ACTIVE"
+    )
+
+    with store.lock:
+        bundle = store.db.execute(
+            """SELECT approval_status, approved_by, transfer_status,
+                      activation_status, retry_status
+               FROM recovery_bundles WHERE bundle_id='bundle-1'"""
+        ).fetchone()
+        status = store.db.execute(
+            "SELECT status FROM incidents WHERE incident_id='incident-1'"
+        ).fetchone()[0]
+    assert bundle == (
+        "APPROVED_SIGNED", "operator-test", "TRANSFERRED", "ACTIVE", "FIX_VERIFIED"
+    )
+    assert status == "RESOLVED"
+    store.db.close()
+
+
 def test_incident_is_durable_across_ground_store_restart(tmp_path):
     database = Path(tmp_path) / "ground.sqlite3"
     event = build_event()

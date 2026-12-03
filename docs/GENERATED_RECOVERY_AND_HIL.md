@@ -117,6 +117,20 @@ python -m ground.diagnosis.worker \
 environment only. Use `--once` to process the current queue once. The worker
 cannot approve, sign, transfer, or activate a candidate.
 
+The same ground database now also stores the lifecycle needed by the Grafana
+branch: `agent_runs` (run status, sandbox summary, provider mode/model) and
+`recovery_bundles` (approval, SCP transfer, activation, retry). `FIX_VERIFIED`
+and `FIX_NOT_NEEDED` events close the matching incident. The approval and SCP
+commands record into that store with `--db` (default
+`ground/ingestion/received.sqlite3`):
+
+```bash
+python -m ground.approvals.approve_bundle --candidate <candidate_dir> \
+  --operator <name> --db ground/ingestion/received.sqlite3
+python -m ground.approvals.scp_bundle --bundle-dir <approved_dir> \
+  --tailscale-host <host> --db ground/ingestion/received.sqlite3
+```
+
 Only a reviewed candidate is signed with the ground Ed25519 key. Transfer is
 file-only SCP over Tailscale SSH to:
 

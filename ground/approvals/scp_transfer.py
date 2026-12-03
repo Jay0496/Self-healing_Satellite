@@ -35,6 +35,12 @@ class BundleTransferError(RuntimeError):
 @dataclass(frozen=True, slots=True)
 class BundleTransferResult:
     bundle_id: str
+    incident_id: str
+    scenario_id: str
+    sensor_id: str
+    physical_fault_id: str
+    base_fsm_version: str
+    fsm_version: str
     tailscale_host: str
     remote_archive: str
     remote_manifest: str
@@ -159,6 +165,12 @@ def transfer_approved_bundle(
             raise BundleTransferError("SCP_TRANSFER_FAILED")
     return BundleTransferResult(
         bundle_id=manifest.bundle_id,
+        incident_id=manifest.incident_id,
+        scenario_id=manifest.scenario_id,
+        sensor_id=manifest.sensor_id,
+        physical_fault_id=manifest.physical_fault_id,
+        base_fsm_version=manifest.base_fsm_version,
+        fsm_version=manifest.fsm_version,
         tailscale_host=host,
         remote_archive=remote_archive_path,
         remote_manifest=remote_manifest_path,
