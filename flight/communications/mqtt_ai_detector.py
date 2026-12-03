@@ -33,9 +33,20 @@ def main() -> int:
                         help="Flight SQLite file whose audit chain records AI decisions")
     parser.add_argument("--perf-every", type=int, default=50,
                         help="Audit an inference-latency summary every N evaluations")
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=None,
+        help="Optional demo-only anomaly threshold override; the model default is unchanged",
+    )
     args = parser.parse_args()
 
     detector = EdgeAnomalyDetector()
+    if args.threshold is not None:
+        if args.threshold <= 0 or args.threshold != args.threshold:
+            print("[AI] --threshold must be a positive finite number", flush=True)
+            return 2
+        detector.threshold = float(args.threshold)
     audit = AuditLog(args.db, chain_prefix="pi01", actor="ai-detector") if args.db else None
     latencies: deque[float] = deque(maxlen=max(args.perf_every, 1))
     status = {"anomaly": False, "evaluations": 0}

@@ -46,8 +46,9 @@ DEFAULT_APPROVED = ROOT / "ground" / "diagnosis" / "approved"
 
 SENSOR = "mpu6050"
 PHYSICAL_FAULT = "z_disabled"
-SIGNAL = "Z_Coarse_Spin"
+SIGNAL = "Y_Coarse_Spin"
 SIM_FAULT_KIND = "stuck"
+DEMO_THRESHOLD = 4.5
 
 
 def _utc_now() -> str:
@@ -169,12 +170,19 @@ def pi_edge(args: argparse.Namespace) -> int:
 
     supervisor = Supervisor()
     try:
-        supervisor.launch(
-            "DETECTOR",
-            "flight.communications.mqtt_ai_detector",
+        detector_arguments = [
             "--mqtt-host", str(args.mqtt_host),
             "--mqtt-port", str(args.mqtt_port),
             "--db", str(db),
+        ]
+        if args.anomaly_threshold is not None:
+            detector_arguments.extend(
+                ["--threshold", str(args.anomaly_threshold)]
+            )
+        supervisor.launch(
+            "DETECTOR",
+            "flight.communications.mqtt_ai_detector",
+            *detector_arguments,
             env=env,
         )
         supervisor.launch(
@@ -698,6 +706,12 @@ def _arguments(argv: list[str] | None = None) -> argparse.Namespace:
 
     edge = roles.add_parser("pi-edge", help="run detector, FSM, collector, injector listener")
     _add_common_pi(edge)
+    edge.add_argument(
+        "--anomaly-threshold",
+        type=float,
+        default=DEMO_THRESHOLD,
+        help="Demo-only detector threshold override; default model threshold is unchanged",
+    )
 
     watch = roles.add_parser("pi-watch", help="one long-lived read-only sensor display")
     watch.add_argument("--sensor", default=SENSOR)
@@ -714,7 +728,7 @@ def _arguments(argv: list[str] | None = None) -> argparse.Namespace:
     stream.add_argument("--physical-fault", default=PHYSICAL_FAULT)
     stream.add_argument("--simulated-fault-kind", default=SIM_FAULT_KIND)
     stream.add_argument("--fault-tick", type=int, default=15)
-    stream.add_argument("--fault-value", type=float, default=100.0)
+    stream.add_argument("--fault-value", type=float, default=50.0)
     stream.add_argument("--rate-hz", type=float, default=1.0)
     stream.add_argument("--seed", type=int, default=42)
     stream.add_argument("--run-id", default=None)
