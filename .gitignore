@@ -45,7 +45,10 @@ docs/uhf_telemetry.csv
 *.pem
 *.manifest.json
 
-# Ground-agent code candidates are local, generated artifacts
+# Local ground-agent code candidates are local, generated artifacts
 ground/diagnosis/candidates/
 ground/diagnosis/approved/
 ground/diagnosis/acceptance/
+
+# Local Grafana plugin binaries (~90 MB); fetch with scripts/dashboard/fetch_sqlite_plugin.py
+ground/dashboard/plugins/

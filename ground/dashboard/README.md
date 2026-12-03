@@ -7,17 +7,20 @@ the edge.
 ## Quick start (demo data)
 
 ```bash
-# 1. Populate a fresh demo database from one full acceptance run.
+# 1. Fetch the pinned SQLite plugin once (not committed; ~90 MB).
+python -m scripts.dashboard.fetch_sqlite_plugin
+
+# 2. Populate a fresh demo database from one full acceptance run.
 #    This refuses to overwrite an existing DB unless --force is supplied.
 python -m scripts.dashboard.seed_demo_db --force
 
-# 2. Start Grafana locally.
+# 3. Start Grafana locally.
 docker compose -f ground/dashboard/compose.yaml up -d
 
-# 3. Open http://127.0.0.1:3000
+# 4. Open http://127.0.0.1:3000
 #    Default local login: admin / g29demo
 
-# 4. Verify the datasource and a real query.
+# 5. Verify the datasource and a real query.
 python -m scripts.dashboard.smoke_test
 ```
 
@@ -53,6 +56,7 @@ ground/dashboard/
   compose.yaml
   dashboards/g29-mission-control.json     # provisioned dashboard
   build_dashboard.py                      # regenerate the JSON
+  plugins/                                # local pinned plugin (Git-ignored)
   provisioning/datasources/ground-sqlite.yaml
   provisioning/dashboards/default.yaml
 ```
@@ -88,8 +92,8 @@ python -m ground.approvals.approve_bundle --candidate <candidate_dir> \
 - **`attempt to write a readonly database`:** SQLite WAL needs a writable
   directory for `-shm`/`-wal`. Keep the directory mount writable; keep the
   datasource `pathOptions` as `mode=ro`.
-- **Plugin missing:** the first container start downloads
-  `frser-sqlite-datasource 4.0.6`. It needs network access once; later starts
-  reuse the Grafana volume.
+- **Plugin missing:** run `python -m scripts.dashboard.fetch_sqlite_plugin` once.
+  The compose file mounts `ground/dashboard/plugins/` read-only; it does not
+  download the plugin at container startup.
 - **Stale panels:** the dashboard refreshes every 2 seconds. The receiver
   writes with WAL; give it a moment or check `v_dashboard_status`.

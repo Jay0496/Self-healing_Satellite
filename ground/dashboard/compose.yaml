@@ -5,7 +5,6 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     environment:
-      GF_INSTALL_PLUGINS: "frser-sqlite-datasource 4.0.6"
       GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:-admin}"
       GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-g29demo}"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
@@ -18,6 +17,8 @@ services:
       # Provisioned datasource and dashboard definitions (read-only).
       - ./provisioning:/etc/grafana/provisioning:ro
       - ./dashboards:/var/lib/grafana/dashboards:ro
+      # Pinned SQLite plugin, fetched once by scripts/dashboard/fetch_sqlite_plugin.py.
+      - ./plugins:/var/lib/grafana/plugins:ro
       # The directory must be writable for SQLite WAL shared-memory files.
       # The plugin still opens the database with mode=ro and query_only.
       - ../ingestion:/var/lib/grafana/db
