@@ -49,6 +49,10 @@ unresolved incident safely.
   archive and manifest, delegates verification/activation to the installer,
   quarantines rejected pairs with a reason, and leaves incomplete transfers for
   a later scan. It never executes candidate code or runs a remote command.
+- `mqtt_runtime.py` subscribes to detector/injector-result topics, samples the
+  real read-only probe, persists FSM events and incidents into the flight
+  store-and-forward database, applies only verified bundles to matching active
+  incidents, and publishes scenario-clear only after `FIX_VERIFIED`.
 
 See `docs/GENERATED_RECOVERY_AND_HIL.md` for the generated-recovery and HIL
 operating procedure.
