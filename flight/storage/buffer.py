@@ -65,6 +65,27 @@ class TelemetryBuffer:
             ).fetchall()
         return [json.loads(row[0]) for row in rows]
 
+    def records_by_sample_ids(self, sample_ids: list[str]) -> list[dict]:
+        """Return persisted telemetry in the caller's evidence order."""
+        if not isinstance(sample_ids, list) or len(sample_ids) > 256:
+            raise ValueError("sample_ids must be a list of at most 256 IDs")
+        selected = list(dict.fromkeys(sample_ids))
+        if any(not isinstance(sample_id, str) or not sample_id for sample_id in selected):
+            raise ValueError("sample IDs must be non-empty strings")
+        if not selected:
+            return []
+        placeholders = ",".join("?" for _ in selected)
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT sample_id, payload FROM telemetry WHERE sample_id IN ({placeholders})",
+                selected,
+            ).fetchall()
+        indexed = {
+            sample_id: TelemetryRecord.from_json(payload).to_dict()
+            for sample_id, payload in rows
+        }
+        return [indexed[sample_id] for sample_id in selected if sample_id in indexed]
+
     def acknowledge(self, sample_ids: list[str]) -> None:
         if not sample_ids:
             return
@@ -87,6 +108,14 @@ class TelemetryBuffer:
         selected_uid = event_uid or uuid4().hex
         if not isinstance(selected_uid, str) or not selected_uid or len(selected_uid) > 64:
             raise ValueError("event_uid must be a non-empty string of at most 64 characters")
+        if not isinstance(state, str) or not state or len(state) > 64:
+            raise ValueError("event state must be a non-empty string of at most 64 characters")
+        if (
+            not isinstance(message, str)
+            or not message
+            or len(message.encode("utf-8")) > 1_000_000
+        ):
+            raise ValueError("event message must be non-empty and at most 1 MB")
         with self._lock, self._db:
             cursor = self._db.execute(
                 "INSERT OR IGNORE INTO events "
@@ -95,15 +124,43 @@ class TelemetryBuffer:
             )
             return cursor.rowcount == 1
 
-    def pending_events(self, limit: int = 100) -> list[dict]:
+    def pending_events(
+        self,
+        limit: int = 100,
+        *,
+        max_payload_bytes: int = 1_800_000,
+    ) -> list[dict]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise ValueError("limit must be a positive integer")
+        if (
+            isinstance(max_payload_bytes, bool)
+            or not isinstance(max_payload_bytes, int)
+            or max_payload_bytes < 1
+        ):
+            raise ValueError("max_payload_bytes must be a positive integer")
         with self._lock:
             rows = self._db.execute(
                 """SELECT event_uid, event_time, state, message
                    FROM events WHERE acknowledged_at IS NULL
-                   ORDER BY event_id LIMIT ?""", (limit,),
+                   ORDER BY CASE WHEN state IN
+                     ('NO_SOLUTION', 'NO_SOLUTION_AFTER_APPROVED_FIX') THEN 0 ELSE 1 END,
+                     event_id LIMIT ?""", (limit,),
             ).fetchall()
-        return [dict(zip(('event_uid', 'event_time', 'state', 'message'), row))
-                for row in rows]
+        selected = []
+        size = 2  # JSON list brackets
+        for row in rows:
+            event = dict(zip(("event_uid", "event_time", "state", "message"), row))
+            event_size = len(json.dumps(
+                event,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            ).encode("utf-8"))
+            added_size = event_size + (1 if selected else 0)
+            if size + added_size > max_payload_bytes:
+                break
+            selected.append(event)
+            size += added_size
+        return selected
 
     def acknowledge_events(self, event_uids: list[str]) -> None:
         if not event_uids:

@@ -3,6 +3,7 @@
 from .telemetry import PROTOCOL_VERSION, TelemetryRecord, TelemetryValidationError
 from .faults import (
     FAULT_PROTOCOL_VERSION,
+    INCIDENT_EVENTS,
     FaultDetectionEvent,
     FaultInjectionResult,
     FaultContractError,
@@ -10,6 +11,7 @@ from .faults import (
     IncidentPackage,
     RecoveryBundleManifest,
     SensorProbeReading,
+    incident_event_uid,
     scenario_id_for_fault,
 )
 
@@ -18,6 +20,7 @@ __all__ = [
     "TelemetryRecord",
     "TelemetryValidationError",
     "FAULT_PROTOCOL_VERSION",
+    "INCIDENT_EVENTS",
     "FaultDetectionEvent",
     "FaultInjectionResult",
     "FaultContractError",
@@ -25,5 +28,6 @@ __all__ = [
     "SensorProbeReading",
     "IncidentPackage",
     "RecoveryBundleManifest",
+    "incident_event_uid",
     "scenario_id_for_fault",
 ]

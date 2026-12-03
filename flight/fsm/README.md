@@ -36,6 +36,9 @@ unresolved incident safely.
   and passing sandbox report, then atomically promotes the bundle and pointer.
   Prior approved bundles remain available for verified rollback. Installation
   and rollback never import or execute recovery source.
+- `incidents.py` converts `NO_SOLUTION` details into a shared
+  `IncidentPackage`, attaches locally buffered detector samples, and queues the
+  package as a deduplicated priority flight event for ground store-and-forward.
 
 Run the deterministic unit tests with:
 

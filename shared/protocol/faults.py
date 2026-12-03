@@ -547,6 +547,35 @@ class IncidentPackage:
         return incident
 
 
+def incident_event_uid(
+    incident: IncidentPackage,
+    *,
+    ground_generation: int,
+) -> str:
+    """Derive a stable event ID for one bounded ground-agent iteration."""
+    incident.validate()
+    if (
+        isinstance(ground_generation, bool)
+        or not isinstance(ground_generation, int)
+        or not 1 <= ground_generation <= 3
+    ):
+        raise FaultContractError("ground_generation must be an integer in [1, 3]")
+    material = {
+        "incident_id": incident.incident_id,
+        "event_type": incident.event_type,
+        "ground_generation": ground_generation,
+        "attempt_count": incident.attempt_count,
+        "active_bundle_id": incident.active_bundle_id,
+    }
+    encoded = json.dumps(
+        material,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("ascii")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 @dataclass(frozen=True, slots=True)
 class RecoveryBundleManifest:
     """Metadata bound by the ground signature for one code/FSM candidate bundle."""
