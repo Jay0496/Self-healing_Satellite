@@ -216,6 +216,11 @@ def test_installed_bundle_runs_then_requires_distinct_healthy_probe_samples():
     assert len(executor.calls) == 1
     assert executor.calls[0][1]["scenario_id"] == SCENARIO
     assert executor.calls[0][2] == 2.0
+    assert executor.calls[0][1]["pre_fault_snapshot"] == {
+        "register": 0,
+        "original_value": 32767,
+        "modified_value": 32760,
+    }
     assert cleared == []
 
     engine.handle_probe_reading(probe(status="HEALTHY", sequence=2))

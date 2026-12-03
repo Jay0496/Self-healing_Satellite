@@ -140,6 +140,26 @@ def test_valid_bundle_is_verified_promoted_and_atomically_activated(tmp_path):
     assert base_policy.version == "fsm-1"
 
 
+def test_load_approved_bundle_reverifies_a_retained_bundle_without_executing_it(
+    tmp_path,
+):
+    installer, verified, *_ = install_bundle(tmp_path)
+    active_before = (tmp_path / "edge-bundles" / "active_bundle.json").read_bytes()
+
+    loaded = installer.load_approved_bundle("bundle-1")
+
+    assert loaded.rule == verified.rule
+    assert loaded.directory == verified.directory
+    assert loaded.policy == verified.policy
+    assert (tmp_path / "edge-bundles" / "active_bundle.json").read_bytes() == active_before
+    (loaded.directory / "recovery/ina219/recover.py").write_text(
+        "def recover(context, sensor_adapter):\n    return {'status': 'COMPLETED'}\n"
+    )
+    with pytest.raises(BundleInstallError) as error:
+        installer.load_approved_bundle("bundle-1")
+    assert error.value.reason == "APPROVED_BUNDLE_TAMPERED"
+
+
 def test_installer_never_executes_recovery_function(tmp_path):
     marker = tmp_path / "executed.txt"
     source = (

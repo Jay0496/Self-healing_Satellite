@@ -27,9 +27,15 @@ unresolved incident safely.
   waits for a fresh matching probe; an old pre-approval fault reading is not
   enough to execute the bundle.
 - The engine accepts a `RecoveryExecutor` interface but does not dynamically
-  import or execute a model-provided path. The ground signer must sign only
-  after human review; the fixed-path executor remains a separate
-  implementation step.
+  import or execute a model-provided path. `recovery_runner.py` implements the
+  fixed-path executor: it re-verifies the retained bundle, resolves only the
+  signed `recovery/<sensor_id>/recover.py`, and runs it in an isolated
+  subprocess with a deadline, bounded output, a minimal environment, and POSIX
+  CPU/memory limits. The ground signer must sign only after human review.
+- `recovery_worker.py` exposes only `read_sensor`, `read_register`, and
+  `write_register`; the default hardware adapter uses the confirmed I2C
+  addresses from `flight/telemetry/pi_reader.py`. The mock adapter exists only
+  for the isolated simulated acceptance harness.
 - `bundle_installer.py` implements the edge verification step: it accepts only a
   signed manifest and gzip tar with the exact rules/report/recovery files,
   checks the signed base version, incident, sensor/fault, source/rules hashes,

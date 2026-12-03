@@ -173,6 +173,89 @@ class BundleInstaller:
             self._atomic_write(active_path, previous_bytes)
             return previous_pointer
 
+    def load_approved_bundle(self, bundle_id: str) -> VerifiedBundle:
+        """Verify and load a retained bundle without assuming it is the active pointer."""
+        if not isinstance(bundle_id, str) or not _POINTER_ID_RE.fullmatch(bundle_id):
+            raise BundleInstallError("INVALID_BUNDLE_ID", "bundle ID is not a safe identifier")
+        approved_root = self.bundle_root / "approved"
+        directory = approved_root / bundle_id
+        if approved_root.is_symlink() or directory.is_symlink() or not directory.is_dir():
+            raise BundleInstallError("APPROVED_BUNDLE_MISSING", "approved bundle is unavailable")
+        manifest_path = directory / _MANIFEST_FILE
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            raise BundleInstallError("APPROVED_MANIFEST_MISSING", "approved manifest is unavailable")
+        try:
+            if manifest_path.stat().st_size > 32_000:
+                raise BundleInstallError("APPROVED_MANIFEST_TOO_LARGE", "approved manifest is oversized")
+            manifest_bytes = manifest_path.read_bytes()
+            signed_manifest = json.loads(manifest_bytes)
+            body = verify_document(signed_manifest, self.verify_key)
+            manifest = self._parse_manifest(body)
+            if manifest.bundle_id != bundle_id:
+                raise BundleInstallError("BUNDLE_ID_MISMATCH", "signed bundle ID differs from path")
+            source_path = directory.joinpath(*PurePosixPath(manifest.recovery_entrypoint).parts)
+            policy_path = directory / _POLICY_FILE
+            report_path = directory / _REPORT_FILE
+            if any(path.is_symlink() for path in (
+                directory / "recovery",
+                source_path.parent,
+                source_path,
+                policy_path,
+                report_path,
+            )):
+                raise BundleInstallError(
+                    "APPROVED_BUNDLE_TAMPERED", "approved bundle contains a symbolic link"
+                )
+            limits = (
+                (source_path, MAX_RECOVERY_SOURCE_BYTES),
+                (policy_path, MAX_POLICY_BYTES),
+                (report_path, MAX_TEST_REPORT_BYTES),
+            )
+            if any(not path.is_file() or path.stat().st_size > maximum for path, maximum in limits):
+                raise BundleInstallError(
+                    "APPROVED_BUNDLE_TAMPERED", "approved bundle file is missing or oversized"
+                )
+            source = source_path.read_bytes()
+            policy_bytes = policy_path.read_bytes()
+            report_bytes = report_path.read_bytes()
+            policy = FSMPolicy.from_json(policy_bytes)
+        except BundleInstallError:
+            raise
+        except (OSError, ValueError, TypeError, SecurityError) as exc:
+            raise BundleInstallError(
+                "APPROVED_BUNDLE_INVALID", "approved bundle signature or files are invalid"
+            ) from exc
+        recovery_digest = hashlib.sha256(source).hexdigest()
+        rules_digest = hashlib.sha256(policy_bytes).hexdigest()
+        pointer = self._make_pointer(
+            manifest,
+            manifest_bytes,
+            recovery_digest,
+            rules_digest,
+        )
+        self._validate_pointer(pointer)
+        self._verify_approved_directory(directory, pointer)
+        rule = policy.find_rule(manifest.sensor_id, manifest.physical_fault_id)
+        if (
+            policy.version != manifest.fsm_version
+            or rule is None
+            or rule.bundle_id != manifest.bundle_id
+            or rule.recovery_entrypoint != manifest.recovery_entrypoint
+        ):
+            raise BundleInstallError(
+                "APPROVED_RULE_MISMATCH", "approved FSM rules differ from signed target metadata"
+            )
+        return VerifiedBundle(
+            manifest=manifest,
+            signed_manifest=signed_manifest,
+            policy=policy,
+            rule=rule,
+            directory=directory,
+            recovery_sha256=recovery_digest,
+            rules_sha256=rules_digest,
+            active_pointer=pointer,
+        )
+
     def _verify_signed_manifest(self, document: object) -> dict[str, Any]:
         if not isinstance(document, dict):
             raise BundleInstallError("MALFORMED_MANIFEST", "signed manifest must be an object")

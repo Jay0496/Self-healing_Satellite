@@ -469,6 +469,7 @@ class FSMEngine:
             "detection": context.detection.to_dict() if context.detection else None,
             "injection_result": context.injection.to_dict() if context.injection else None,
             "latest_probe": context.latest_probe.to_dict() if context.latest_probe else None,
+            "pre_fault_snapshot": self._pre_fault_snapshot(context.injection),
             "attempt": context.attempts,
             "fsm_version": self.policy.version,
         }
@@ -677,6 +678,24 @@ class FSMEngine:
 
     def _physical_fault_id(self, context: _Scenario) -> str | None:
         return context.injection.physical_fault_id if context.injection else None
+
+    @staticmethod
+    def _pre_fault_snapshot(
+        injection: FaultInjectionResult | None,
+    ) -> dict[str, int] | None:
+        if (
+            injection is None
+            or injection.status != "INJECTED"
+            or injection.register is None
+            or injection.original_value is None
+            or injection.modified_value is None
+        ):
+            return None
+        return {
+            "register": injection.register,
+            "original_value": injection.original_value,
+            "modified_value": injection.modified_value,
+        }
 
     @staticmethod
     def _result_summary(result: object) -> dict[str, str]:
