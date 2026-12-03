@@ -1,0 +1,12 @@
+apiVersion: 1
+
+datasources:
+  - name: Ground SQLite
+    uid: ground-sqlite
+    type: frser-sqlite-datasource
+    access: proxy
+    isDefault: true
+    editable: false
+    jsonData:
+      path: /var/lib/grafana/db/received.sqlite3
+      pathOptions: "mode=ro"

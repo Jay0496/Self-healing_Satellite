@@ -1,0 +1,698 @@
+{
+  "uid": "g29-mission-control",
+  "title": "G29 Self-Healing Satellite \u2014 Mission Control",
+  "tags": [
+    "g29",
+    "mission-control",
+    "self-healing"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "2s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Open incidents",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "ground-sqlite"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "ground-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT COUNT(*) AS value FROM v_dashboard_incidents WHERE status <> 'RESOLVED'",
+          "rawQueryText": "SELECT COUNT(*) AS value FROM v_dashboard_incidents WHERE status <> 'RESOLVED'",
+          "timeColumns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Pending ground jobs",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "ground-sqlite"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "ground-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT pending_incident_jobs AS value FROM v_dashboard_status",
+          "rawQueryText": "SELECT pending_incident_jobs AS value FROM v_dashboard_status",
+          "timeColumns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Latest FSM state",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "ground-sqlite"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "ground-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT latest_fsm_state AS value FROM v_dashboard_status",
+          "rawQueryText": "SELECT latest_fsm_state AS value FROM v_dashboard_status",
+          "timeColumns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Active bundle",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "ground-sqlite"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "ground-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT active_bundle_id AS value FROM v_dashboard_status",
+          "rawQueryText": "SELECT active_bundle_id AS value FROM v_dashboard_status",
+          "timeColumns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Battery voltage (simulated telemetry)",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "ground-sqlite"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "ground-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT measurement_time AS time, value\n           FROM v_dashboard_telemetry\n           WHERE signal = 'Battery_Voltage'\n           ORDER BY measurement_time ASC\n           LIMIT 1000",
+          "rawQueryText": "SELECT measurement_time AS time, value\n           FROM v_dashboard_telemetry\n           WHERE signal = 'Battery_Voltage'\n           ORDER BY measurement_time ASC\n           LIMIT 1000",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          },
+          "unit": "mV"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Battery temperature (simulated telemetry)",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "ground-sqlite"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "ground-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT measurement_time AS time, value\n           FROM v_dashboard_telemetry\n           WHERE signal = 'Battery_Temp'\n           ORDER BY measurement_time ASC\n           LIMIT 1000",
+          "rawQueryText": "SELECT measurement_time AS time, value\n           FROM v_dashboard_telemetry\n           WHERE signal = 'Battery_Temp'\n           ORDER BY measurement_time ASC\n           LIMIT 1000",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          },
+          "unit": "celsius"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Recent telemetry",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "ground-sqlite"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "ground-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT measurement_time, sensor_id, signal, value, unit, provenance, quality\n           FROM v_dashboard_telemetry\n           ORDER BY measurement_time DESC\n           LIMIT 100",
+          "rawQueryText": "SELECT measurement_time, sensor_id, signal, value, unit, provenance, quality\n           FROM v_dashboard_telemetry\n           ORDER BY measurement_time DESC\n           LIMIT 100",
+          "timeColumns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Physical sensor probe",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "ground-sqlite"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "ground-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT observed_at, sensor_id, status, values_json, errors_json,\n                  sample_sequence, incident_id\n           FROM v_dashboard_sensor_probe\n           ORDER BY observed_at DESC\n           LIMIT 100",
+          "rawQueryText": "SELECT observed_at, sensor_id, status, values_json, errors_json,\n                  sample_sequence, incident_id\n           FROM v_dashboard_sensor_probe\n           ORDER BY observed_at DESC\n           LIMIT 100",
+          "timeColumns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "FSM timeline",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "ground-sqlite"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 20
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "ground-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT event_time, state, incident_id, sensor_id, physical_fault_id,\n                  bundle_id, attempt, reason, probe_status\n           FROM v_dashboard_fsm_events\n           ORDER BY event_time DESC\n           LIMIT 200",
+          "rawQueryText": "SELECT event_time, state, incident_id, sensor_id, physical_fault_id,\n                  bundle_id, attempt, reason, probe_status\n           FROM v_dashboard_fsm_events\n           ORDER BY event_time DESC\n           LIMIT 200",
+          "timeColumns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Incidents",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "ground-sqlite"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 28
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "ground-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT incident_id, scenario_id, sensor_id, physical_fault_id, status,\n                  ground_generation, latest_event_type, received_at, resolved_at\n           FROM v_dashboard_incidents\n           ORDER BY received_at DESC\n           LIMIT 100",
+          "rawQueryText": "SELECT incident_id, scenario_id, sensor_id, physical_fault_id, status,\n                  ground_generation, latest_event_type, received_at, resolved_at\n           FROM v_dashboard_incidents\n           ORDER BY received_at DESC\n           LIMIT 100",
+          "timeColumns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Ground agent runs",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "ground-sqlite"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 28
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "ground-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT recorded_at, status, incident_id, bundle_id, sensor_id,\n                  physical_fault_id, provider_mode, sandbox_status,\n                  sandbox_passed, sandbox_failed, reason_code\n           FROM v_dashboard_agent_runs\n           ORDER BY recorded_at DESC\n           LIMIT 100",
+          "rawQueryText": "SELECT recorded_at, status, incident_id, bundle_id, sensor_id,\n                  physical_fault_id, provider_mode, sandbox_status,\n                  sandbox_passed, sandbox_failed, reason_code\n           FROM v_dashboard_agent_runs\n           ORDER BY recorded_at DESC\n           LIMIT 100",
+          "timeColumns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Recovery bundles and deployment",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "ground-sqlite"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 36
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "ground-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT bundle_id, incident_id, sensor_id, physical_fault_id, fsm_version,\n                  approval_status, approved_by, transfer_status,\n                  activation_status, retry_status\n           FROM v_dashboard_bundles\n           ORDER BY updated_at DESC\n           LIMIT 100",
+          "rawQueryText": "SELECT bundle_id, incident_id, sensor_id, physical_fault_id, fsm_version,\n                  approval_status, approved_by, transfer_status,\n                  activation_status, retry_status\n           FROM v_dashboard_bundles\n           ORDER BY updated_at DESC\n           LIMIT 100",
+          "timeColumns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "Flight audit chain",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "ground-sqlite"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 36
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "ground-sqlite"
+          },
+          "queryType": "table",
+          "queryText": "SELECT recorded_at, chain_id, seq, event_type, actor, integrity, incident_id\n           FROM v_dashboard_audit\n           ORDER BY recorded_at DESC\n           LIMIT 100",
+          "rawQueryText": "SELECT recorded_at, chain_id, seq, event_type, actor, integrity, incident_id\n           FROM v_dashboard_audit\n           ORDER BY recorded_at DESC\n           LIMIT 100",
+          "timeColumns": []
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    }
+  ]
+}

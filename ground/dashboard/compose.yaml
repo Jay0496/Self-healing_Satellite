@@ -1,0 +1,29 @@
+services:
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: g29-grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_INSTALL_PLUGINS: "frser-sqlite-datasource 4.0.6"
+      GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:-admin}"
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-g29demo}"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: "1s"
+      GF_PLUGIN_UNSAFE_DISABLE_QUERY_ONLY_PATH_OPTION: "false"
+    volumes:
+      # Provisioned datasource and dashboard definitions (read-only).
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards:/var/lib/grafana/dashboards:ro
+      # The directory must be writable for SQLite WAL shared-memory files.
+      # The plugin still opens the database with mode=ro and query_only.
+      - ../ingestion:/var/lib/grafana/db
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
