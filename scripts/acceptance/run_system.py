@@ -59,6 +59,7 @@ from ground.diagnosis.manager import GroundRecoveryAgent
 from ground.diagnosis.provider import FixtureProvider
 from ground.diagnosis.sensor_experts import SENSOR_EXPERTS
 from ground.ingestion.receiver import GroundStore
+from shared.audit import AuditLog
 from shared.protocol import (
     FaultDetectionEvent,
     FaultInjectionResult,
@@ -121,16 +122,6 @@ class FixtureSandbox:
             "failed": 0,
             "skipped": 0,
         }
-
-
-class AuditRecorder:
-    def __init__(self) -> None:
-        self.entries: list[dict[str, Any]] = []
-
-    def append(self, event_type: str, details: dict[str, Any]) -> dict[str, Any]:
-        entry = {"entry_uid": f"audit-{len(self.entries) + 1}", "event_type": event_type}
-        self.entries.append({**entry, "details": dict(details)})
-        return entry
 
 
 class LazyExecutor:
@@ -472,7 +463,11 @@ def run_acceptance(
     staging_root = workspace / "staging"
     staging_root.mkdir(parents=True)
     edge_root = workspace / "edge"
-    audit = AuditRecorder()
+    audit = AuditLog(
+        workspace / "audit.db",
+        chain_prefix="ground-acceptance",
+        actor="ground-acceptance",
+    )
     events: list[dict[str, Any]] = []
     cleared: list[str] = []
     incident_event: dict[str, Any] | None = None
@@ -731,11 +726,8 @@ def run_acceptance(
                 else None
             ),
             "approval_status": approved.status,
-            "audit_entries": [entry["event_type"] for entry in audit.entries],
-            "audit_verification": {
-                "recorded": bool(audit.entries),
-                "entry_count": len(audit.entries),
-            },
+            "audit_entries": [entry["event_type"] for entry in audit.entries()],
+            "audit_verification": audit.verify(),
             "ground_job_uid": job_uid,
             "queue_ack": {
                 "ground_job_uid": job_uid,
@@ -780,11 +772,8 @@ def run_acceptance(
             "phases": phases,
             "bundle_before": effective_status.get("active_bundle") if effective_status else None,
             "bundle_after": None,
-            "audit_entries": [entry["event_type"] for entry in audit.entries],
-            "audit_verification": {
-                "recorded": bool(audit.entries),
-                "entry_count": len(audit.entries),
-            },
+            "audit_entries": [entry["event_type"] for entry in audit.entries()],
+            "audit_verification": audit.verify(),
             "ground_job_uid": job_uid,
             "queue_ack": {
                 "ground_job_uid": job_uid,
@@ -811,6 +800,7 @@ def run_acceptance(
         if agent is not None:
             agent.close()
         store.db.close()
+        audit.close()
         raise
 
     saved_json, saved_xml = _write_reports(
@@ -825,6 +815,7 @@ def run_acceptance(
     store.db.close()
     if agent is not None:
         agent.close()
+    audit.close()
     if not keep_workspace:
         shutil.rmtree(workspace, ignore_errors=True)
     return report

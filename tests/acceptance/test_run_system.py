@@ -50,6 +50,8 @@ def test_simulated_acceptance_runs_the_full_pipeline_for_each_sensor(
     assert report["disposition"] == "FIX_VERIFIED"
     assert report["queue_ack"]["pending_after"] == 0
     assert all(check["ok"] for check in report["checks"])
+    assert report["audit_verification"]["ok"] is True
+    assert "RECOVERY_BUNDLE_APPROVED" in report["audit_entries"]
     assert report["bundle_after"]["bundle_id"] == report["bundle"]["bundle_id"]
 
     saved = json.loads((tmp_path / f"{report['run_id']}.json").read_text(encoding="utf-8"))

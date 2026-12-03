@@ -52,7 +52,7 @@ def passing_runner(calls, clock, step=1.0):
             "sensor_probe_before": {"status": "HEALTHY"},
             "sensor_probe_after": {"status": "HEALTHY"},
             "sandbox_status": "PASS",
-            "audit_verification": {"recorded": True, "entry_count": 1},
+            "audit_verification": {"ok": True, "checked": 1},
             "scenario_cleared": [scenario_id],
             "elapsed_seconds": 0.5,
         }

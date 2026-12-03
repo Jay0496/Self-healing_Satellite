@@ -290,10 +290,10 @@ class DemoCoordinator:
             "scenario_order": [result["label"] for result in results],
             "scenarios": results,
             "audit_verification": {
-                "scenarios_recorded": sum(
+                "scenarios_verified": sum(
                     1
                     for result in results
-                    if (result.get("audit_verification") or {}).get("recorded")
+                    if (result.get("audit_verification") or {}).get("ok") is True
                 )
             },
             "elapsed_seconds": round(max(0.0, self.clock() - started), 3),
