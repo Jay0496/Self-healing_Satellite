@@ -7,8 +7,14 @@ Runs on the simulator/laptop before MQTT publication.
 from __future__ import annotations
 
 import random
+import re
+import threading
 from dataclasses import replace
 from typing import Iterable
+
+from shared.protocol import scenario_id_for_fault
+
+_SCENARIO_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 
 # Exact features expected by Jay's anomaly detection model.
 MODEL_SIGNALS = (
@@ -98,6 +104,23 @@ class ContinuousFaultInjector:
         self.active_faults: dict[str, dict] = {}
         self.safe_sensors: list[str] = []
         self.tick = 0
+        self._clear_lock = threading.Lock()
+        self._pending_scenario_clears: set[str] = set()
+
+    def clear_scenario(self, scenario_id: str) -> int:
+        """Queue a verified recovery clear for the next simulation frame."""
+        if not isinstance(scenario_id, str) or not _SCENARIO_ID_RE.fullmatch(
+            scenario_id
+        ):
+            raise ValueError("scenario_id must be a safe identifier")
+        with self._clear_lock:
+            if (
+                scenario_id not in self._pending_scenario_clears
+                and len(self._pending_scenario_clears) >= 256
+            ):
+                raise RuntimeError("too many pending scenario-clear requests")
+            self._pending_scenario_clears.add(scenario_id)
+        return 1
 
     def _start_random_fault(
         self,
@@ -149,6 +172,17 @@ class ContinuousFaultInjector:
         records: Iterable,
     ) -> list:
         """Inject faults without changing sample IDs or timestamps."""
+
+        with self._clear_lock:
+            clear_ids = self._pending_scenario_clears
+            self._pending_scenario_clears = set()
+        if clear_ids:
+            for signal, fault in tuple(self.active_faults.items()):
+                if fault.get("scenario_id") in clear_ids:
+                    print(
+                        f"[FAULT ALERT] FIX_VERIFIED cleared {fault['type']} on {signal}"
+                    )
+                    del self.active_faults[signal]
 
         records = list(records)
         present = {record.signal for record in records}
@@ -218,6 +252,10 @@ class ContinuousFaultInjector:
                 continue
 
             kind = fault["type"]
+            fault.setdefault(
+                "scenario_id",
+                scenario_id_for_fault(record.run_id, record.signal, kind),
+            )
             scale = fault["scale"]
             new_value = record.value
 

@@ -9,6 +9,7 @@ ALLOWED_COMMANDS = frozenset({'GET_STATUS', 'REQUEST_LOGS'})
 HARDWARE_FAULT_REQUEST_TOPIC = 'satellite/flight/hardware-fault/request'
 HARDWARE_FAULT_RESULT_TOPIC = 'satellite/flight/hardware-fault/result'
 FAULT_DETECTION_TOPIC = 'satellite/flight/events/fault-detection'
+SCENARIO_CLEAR_TOPIC = 'satellite/flight/events/scenario-clear'
 
 
 def topics(prefix: str = DEFAULT_PREFIX) -> dict[str, str]:

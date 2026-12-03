@@ -12,7 +12,10 @@ import re
 from dataclasses import dataclass
 
 from shared.protocol import TelemetryRecord
-from shared.mqtt_protocol import HARDWARE_FAULT_REQUEST_TOPIC
+from shared.mqtt_protocol import (
+    HARDWARE_FAULT_REQUEST_TOPIC,
+    SCENARIO_CLEAR_TOPIC,
+)
 
 
 class MqttPublishError(RuntimeError):
@@ -78,6 +81,37 @@ class MqttTelemetryPublisher:
         self.client = client
         self.config = config or MqttConfig()
         self.topic_prefix = validate_flight_topic_prefix(self.config.topic_prefix)
+        self._scenario_clear_handler = None
+
+    def set_scenario_clear_handler(self, handler) -> None:
+        """Subscribe to verified scenario-clear notices for this simulator."""
+        if not callable(handler):
+            raise TypeError("scenario-clear handler must be callable")
+        self._scenario_clear_handler = handler
+
+        def on_connect(client, _userdata, _flags, reason_code, _properties):
+            if getattr(reason_code, "is_failure", False):
+                return
+            client.subscribe(SCENARIO_CLEAR_TOPIC, qos=1)
+
+        def on_message(_client, _userdata, message):
+            if message.topic != SCENARIO_CLEAR_TOPIC or message.retain:
+                return
+            try:
+                value = json.loads(message.payload)
+                if (
+                    not isinstance(value, dict)
+                    or set(value) != {"scenario_id", "state"}
+                    or value.get("state") != "FIX_VERIFIED"
+                    or not isinstance(value.get("scenario_id"), str)
+                ):
+                    return
+                handler(value["scenario_id"])
+            except Exception:
+                return
+
+        self.client.on_connect = on_connect
+        self.client.on_message = on_message
 
     def connect(self) -> None:
         result = self.client.connect(

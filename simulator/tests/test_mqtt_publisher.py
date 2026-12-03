@@ -23,6 +23,7 @@ class FakeMqttClient:
         self.loop_started = False
         self.disconnected = False
         self.loop_stopped = False
+        self.subscriptions = []
 
     def connect(self, host, port, keepalive):
         self.connected = (host, port, keepalive)
@@ -34,6 +35,9 @@ class FakeMqttClient:
     def publish(self, topic, payload, qos, retain):
         self.messages.append((topic, payload, qos, retain))
         return FakePublishInfo()
+
+    def subscribe(self, topic, qos):
+        self.subscriptions.append((topic, qos))
 
     def disconnect(self):
         self.disconnected = True
@@ -84,6 +88,56 @@ def test_publish_failure_is_reported(sample_uhf_csv):
     record = TelemetryGenerator(sample_uhf_csv).next_frame().records[0]
     with pytest.raises(MqttPublishError, match="error code 4"):
         publisher.publish(record)
+
+
+def test_publisher_accepts_only_nonretained_fix_verified_clear_messages():
+    from types import SimpleNamespace
+
+    from shared.mqtt_protocol import SCENARIO_CLEAR_TOPIC
+
+    client = FakeMqttClient()
+    cleared = []
+    publisher = MqttTelemetryPublisher(client)
+    publisher.set_scenario_clear_handler(cleared.append)
+
+    client.on_connect(client, None, None, SimpleNamespace(is_failure=False), None)
+    assert client.subscriptions == [(SCENARIO_CLEAR_TOPIC, 1)]
+
+    client.on_message(
+        client,
+        None,
+        SimpleNamespace(
+            topic=SCENARIO_CLEAR_TOPIC,
+            payload=json.dumps(
+                {"scenario_id": "scn-verified-1", "state": "FIX_VERIFIED"}
+            ).encode(),
+            retain=False,
+        ),
+    )
+    client.on_message(
+        client,
+        None,
+        SimpleNamespace(
+            topic=SCENARIO_CLEAR_TOPIC,
+            payload=json.dumps(
+                {"scenario_id": "scn-retained-1", "state": "FIX_VERIFIED"}
+            ).encode(),
+            retain=True,
+        ),
+    )
+    client.on_message(
+        client,
+        None,
+        SimpleNamespace(
+            topic=SCENARIO_CLEAR_TOPIC,
+            payload=json.dumps(
+                {"scenario_id": "scn-not-verified", "state": "RECOVERED"}
+            ).encode(),
+            retain=False,
+        ),
+    )
+
+    assert cleared == ["scn-verified-1"]
 
 
 @pytest.fixture

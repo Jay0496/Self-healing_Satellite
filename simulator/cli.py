@@ -155,6 +155,7 @@ def main(argv: list[str] | None = None) -> int:
                 password=args.mqtt_password,
             )
         )
+        publisher.set_scenario_clear_handler(generator.fault_injector.clear_scenario)
         publisher.connect()
         started = time.monotonic()
         published = 0
