@@ -11,6 +11,7 @@ from scripts.acceptance.readiness import ReadinessError
 from scripts.acceptance.run_system import (
     AcceptanceDeadlineExceeded,
     FixtureSandbox,
+    main as run_system_main,
     run_acceptance,
     run_fault_matrix,
 )
@@ -152,8 +153,34 @@ def test_all_twelve_injector_fault_fixtures_pass_the_acceptance_pipeline(tmp_pat
 
 
 def test_hil_mode_refuses_to_run_without_a_pi_status_report(tmp_path):
-    with pytest.raises(ValueError, match="HIL mode requires a Pi status report"):
+    with pytest.raises(ReadinessError):
         run_acceptance(output_dir=tmp_path, mode="hil", status=None)
+    report = json.loads((tmp_path / "acceptance.json").read_text(encoding="utf-8"))
+    assert report["disposition"] == "READINESS_FAILED"
+    assert report["scenario_cleared"] == []
+
+
+def test_unreachable_pi_status_file_writes_a_fail_closed_report(tmp_path):
+    status_path = tmp_path / "not-present.json"
+    exit_code = run_system_main(
+        [
+            "--mode",
+            "hil",
+            "--status-file",
+            str(status_path),
+            "--output-dir",
+            str(tmp_path),
+        ]
+    )
+
+    report = json.loads((tmp_path / "acceptance.json").read_text(encoding="utf-8"))
+    assert exit_code == 1
+    assert report["status"] == "FAIL"
+    assert report["disposition"] == "READINESS_FAILED"
+    assert "pi_status_available" in {
+        check["name"] for check in report["checks"] if not check["ok"]
+    }
+    assert report["fsm_events"] == []
 
 
 def test_hil_status_snapshot_never_falls_through_to_mock_execution(tmp_path):

@@ -341,8 +341,6 @@ def run_acceptance(
         or not 0.1 <= float(deadline_seconds) <= MAX_ACCEPTANCE_SECONDS
     ):
         raise ValueError(f"deadline_seconds must be in [0.1, {MAX_ACCEPTANCE_SECONDS}]")
-    if mode == "hil" and not isinstance(status, Mapping):
-        raise ValueError("HIL mode requires a Pi status report")
     settings = ground_settings or GroundAgentSettings(mode=ground_mode)
     if settings.mode != ground_mode:
         raise ValueError("ground_settings.mode must match ground_mode")
@@ -379,7 +377,13 @@ def run_acceptance(
         )
 
     preflight_started = time.monotonic()
-    effective_status = _safe_status(status) if status is not None else _simulated_status(sensor_id)
+    effective_status = (
+        _safe_status(status)
+        if status is not None
+        else _simulated_status(sensor_id)
+        if mode == "simulated"
+        else None
+    )
     readiness = build_readiness_checks(
         effective_status,
         sensor_id=sensor_id,
@@ -968,12 +972,15 @@ def _arguments(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = _arguments(argv)
     if args.mode == "hil" and args.status_file is None:
-        print(
-            "[ACCEPTANCE] HIL mode requires --status-file from `python -m flight.status`",
-            file=sys.stderr,
-            flush=True,
-        )
-        return 2
+        status = None
+    else:
+        try:
+            status = _load_status_file(args.status_file) if args.status_file else None
+        except (OSError, ValueError):
+            # Run the normal fail-closed preflight so an unreachable Pi still
+            # produces the required JSON/JUnit evidence without revealing a
+            # local path or exception details.
+            status = None
     settings = None
     if args.ground_mode == "live":
         try:
@@ -1004,7 +1011,6 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"[ACCEPTANCE] report={report['report_path']}", flush=True)
             return 0 if report["status"] == "PASS" else 1
-        status = _load_status_file(args.status_file) if args.status_file else None
         report = run_acceptance(
             sensor_id=args.sensor,
             physical_fault_id=args.fault,
