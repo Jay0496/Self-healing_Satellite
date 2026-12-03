@@ -11,7 +11,7 @@
   "version": 1,
   "refresh": "2s",
   "time": {
-    "from": "now-15m",
+    "from": "now-6h",
     "to": "now"
   },
   "templating": {
@@ -293,7 +293,7 @@
             "lineInterpolation": "linear",
             "lineWidth": 1,
             "fillOpacity": 8,
-            "showPoints": "never"
+            "showPoints": "always"
           },
           "unit": "mV"
         },
@@ -347,7 +347,7 @@
             "lineInterpolation": "linear",
             "lineWidth": 1,
             "fillOpacity": 8,
-            "showPoints": "never"
+            "showPoints": "always"
           },
           "unit": "celsius"
         },

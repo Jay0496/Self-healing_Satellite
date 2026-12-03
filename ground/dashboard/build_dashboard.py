@@ -80,7 +80,7 @@ def timeseries_panel(
             "lineInterpolation": "linear",
             "lineWidth": 1,
             "fillOpacity": 8,
-            "showPoints": "never",
+            "showPoints": "always",
         }
     }
     if unit:
@@ -233,7 +233,7 @@ DASHBOARD = {
     "schemaVersion": 39,
     "version": 1,
     "refresh": "2s",
-    "time": {"from": "now-15m", "to": "now"},
+    "time": {"from": "now-6h", "to": "now"},
     "templating": {"list": []},
     "annotations": {"list": []},
     "panels": PANELS,
