@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from ground.storage.audit_store import GroundAuditStore
+from ground.storage.dashboard_views import create_dashboard_views
 from shared.protocol import INCIDENT_EVENTS, IncidentPackage, incident_event_uid
 from shared.security import KeyMaterialError, SecurityError, open_channel
 
@@ -86,6 +87,7 @@ class GroundStore:
             }
             if "resolved_at" not in incident_columns:
                 self.db.execute("ALTER TABLE incidents ADD COLUMN resolved_at TEXT")
+        create_dashboard_views(self.db)
 
     def ingest(self, records: list[dict]) -> list[str]:
         ids = []
