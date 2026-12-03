@@ -100,6 +100,20 @@ class FSMEngine:
         context = self._scenarios.get(scenario_id)
         return context.state if context else None
 
+    def active_scenarios(self) -> tuple[dict[str, str | None], ...]:
+        """Return bounded scenario summaries for a supervised edge runtime."""
+        return tuple(
+            {
+                "scenario_id": context.scenario_id,
+                "incident_id": context.incident_id,
+                "state": context.state,
+                "sensor_id": self._physical_sensor_id(context),
+                "physical_fault_id": self._physical_fault_id(context),
+            }
+            for context in self._scenarios.values()
+            if not context.completed
+        )
+
     def handle_detection(self, event: FaultDetectionEvent) -> None:
         """Consume a validated edge detection event."""
         event.validate()

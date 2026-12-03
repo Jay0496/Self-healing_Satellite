@@ -473,3 +473,25 @@ def test_ground_generation_limit_enters_safe_hold():
 
     assert engine.state_for(SCENARIO) == "SAFE_HOLD"
     assert incidents == []
+
+
+def test_active_scenarios_reports_only_unfinished_bounded_context():
+    engine, _events, _incidents, _cleared = build_engine()
+    feed_confirmed_fault(engine)
+
+    assert engine.active_scenarios() == (
+        {
+            "scenario_id": SCENARIO,
+            "incident_id": engine.active_scenarios()[0]["incident_id"],
+            "state": "WAITING_FOR_GROUND_FIX",
+            "sensor_id": "ina219",
+            "physical_fault_id": "power_down",
+        },
+    )
+
+    engine.handle_probe_reading(probe(status="HEALTHY", sequence=2))
+    engine.handle_probe_reading(probe(status="HEALTHY", sequence=3))
+    engine.handle_probe_reading(probe(status="HEALTHY", sequence=4))
+
+    assert engine.state_for(SCENARIO) == "MONITORING"
+    assert engine.active_scenarios() == ()
