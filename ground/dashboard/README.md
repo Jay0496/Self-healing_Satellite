@@ -70,7 +70,9 @@ python ground/dashboard/build_dashboard.py
 ## Security and access
 
 - Grafana binds to `127.0.0.1:3000` only.
-- The SQLite plugin opens the database `mode=ro` and adds `query_only(1)`.
+- The SQLite plugin enforces `query_only(1)`; the datasource cannot write
+  operational rows. It opens the WAL database normally so the shared-memory file
+  can be opened on the bind mount.
 - Only `ground/ingestion/` is mounted, not the repository, home, `.env`,
   secrets, SSH keys, or the Docker socket.
 - The directory mount is writable because SQLite WAL mode needs to create
@@ -89,9 +91,9 @@ python -m ground.approvals.approve_bundle --candidate <candidate_dir> \
   `ground/ingestion/received.sqlite3` and run the view command above.
 - **`file not found`:** the compose mount is relative to
   `ground/dashboard/`; the host path is `ground/ingestion/`.
-- **`attempt to write a readonly database`:** SQLite WAL needs a writable
-  directory for `-shm`/`-wal`. Keep the directory mount writable; keep the
-  datasource `pathOptions` as `mode=ro`.
+- **`attempt to write a readonly database`:** keep the directory mount
+  writable and keep `pathOptions` as `_pragma=query_only(1)`. WAL mode needs the
+  shared-memory file; `mode=ro` can fail with `SQLITE_IOERR_SHMOPEN`.
 - **Plugin missing:** run `python -m scripts.dashboard.fetch_sqlite_plugin` once.
   The compose file mounts `ground/dashboard/plugins/` read-only; it does not
   download the plugin at container startup.

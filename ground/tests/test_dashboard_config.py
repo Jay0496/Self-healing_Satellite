@@ -64,4 +64,4 @@ def test_compose_and_datasource_are_local_and_pinned():
     datasource = DATASOURCE.read_text(encoding="utf-8")
     assert "uid: ground-sqlite" in datasource
     assert "path: /var/lib/grafana/db/received.sqlite3" in datasource
-    assert 'pathOptions: "mode=ro"' in datasource
+    assert 'pathOptions: "_pragma=query_only(1)"' in datasource

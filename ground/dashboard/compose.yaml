@@ -20,7 +20,7 @@ services:
       # Pinned SQLite plugin, fetched once by scripts/dashboard/fetch_sqlite_plugin.py.
       - ./plugins:/var/lib/grafana/plugins:ro
       # The directory must be writable for SQLite WAL shared-memory files.
-      # The plugin still opens the database with mode=ro and query_only.
+      # The plugin enforces query_only(1), so the datasource remains read-only.
       - ../ingestion:/var/lib/grafana/db
     restart: unless-stopped
     healthcheck:

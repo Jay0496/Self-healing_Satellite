@@ -9,4 +9,6 @@ datasources:
     editable: false
     jsonData:
       path: /var/lib/grafana/db/received.sqlite3
-      pathOptions: "mode=ro"
+      # Let SQLite open the WAL shared-memory file; the plugin still enforces
+      # query_only(1), so the datasource cannot write operational rows.
+      pathOptions: "_pragma=query_only(1)"
