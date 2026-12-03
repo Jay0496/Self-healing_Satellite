@@ -47,3 +47,4 @@ docs/uhf_telemetry.csv
 
 # Ground-agent code candidates are local, generated artifacts
 ground/diagnosis/candidates/
+ground/diagnosis/approved/

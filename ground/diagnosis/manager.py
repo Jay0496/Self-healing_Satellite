@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -132,7 +133,7 @@ class GroundRecoveryAgent:
                 diagnosis=diagnosis,
             )
 
-        return self._sandbox_and_store(package, diagnosis, candidate, base_policy)
+        return self._sandbox_and_store(package, routed, candidate, base_policy)
 
     def process_queued_job(
         self,
@@ -284,6 +285,22 @@ class GroundRecoveryAgent:
                 "rationale": candidate.rationale,
                 "evidence_issues": list(evidence_issues(package)),
             }
+            incident_bytes = json.dumps(
+                package.to_dict(),
+                allow_nan=False,
+                separators=(",", ":"),
+                sort_keys=True,
+            ).encode("utf-8")
+            diagnosis_bytes = json.dumps(
+                diagnosis,
+                allow_nan=False,
+                separators=(",", ":"),
+                sort_keys=True,
+            ).encode("utf-8")
+            if len(incident_bytes) > 1_000_000 or len(diagnosis_bytes) > 2_000_000:
+                raise CandidateGenerationError("REVIEW_EVIDENCE_TOO_LARGE")
+            metadata["incident_evidence_sha256"] = hashlib.sha256(incident_bytes).hexdigest()
+            metadata["diagnosis_sha256"] = hashlib.sha256(diagnosis_bytes).hexdigest()
             report_bytes = json.dumps(
                 report,
                 allow_nan=False,
@@ -302,15 +319,8 @@ class GroundRecoveryAgent:
                 ),
                 encoding="utf-8",
             )
-            (temporary_dir / "diagnosis.json").write_text(
-                json.dumps(
-                    diagnosis,
-                    allow_nan=False,
-                    separators=(",", ":"),
-                    sort_keys=True,
-                ),
-                encoding="utf-8",
-            )
+            (temporary_dir / "incident.json").write_bytes(incident_bytes)
+            (temporary_dir / "diagnosis.json").write_bytes(diagnosis_bytes)
             os.replace(temporary_dir, final_dir)
         except Exception:
             if temporary_dir.exists():

@@ -4,8 +4,10 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from flight.fsm.policy import FSMPolicy
+from ground.approvals.bundle_approval import BundleApprovalService
 from ground.ingestion.receiver import GroundStore
 from ground.diagnosis.config import (
     GroundAgentSettings,
@@ -151,6 +153,11 @@ class FakeSandbox:
         }
 
 
+class FakeApprovalAudit:
+    def append(self, event_type, details):
+        return {"entry_uid": f"{event_type.lower()}-1", "details": details}
+
+
 class StaticProvider:
     mode = "fixture"
 
@@ -238,6 +245,36 @@ def test_fixture_agent_generates_sandboxed_review_candidate_without_secrets(tmp_
         for path in result.candidate_dir.rglob("*")
         if path.is_file()
     )
+
+
+def test_review_candidate_can_be_approved_as_exact_signed_archive(tmp_path):
+    candidates_root = tmp_path / "candidates"
+    agent = GroundRecoveryAgent(
+        GroundAgentSettings(mode="fixture"),
+        candidates_root=candidates_root,
+        provider=FixtureProvider(),
+        sandbox_runner=FakeSandbox(),
+    )
+    result = agent.process_incident(package(), FSMPolicy(version="fsm-base"))
+    approval = BundleApprovalService(
+        candidates_root=candidates_root,
+        output_root=tmp_path / "approved",
+        signing_key=Ed25519PrivateKey.generate(),
+        audit=FakeApprovalAudit(),
+    )
+    prepared = approval.prepare_candidate(result.candidate_dir)
+    signed = approval.approve_prepared(
+        prepared,
+        approved_by="operator-test",
+        confirm=lambda review: (
+            review.package_sha256 == prepared.package_sha256
+            and review.incident_package.incident_id == "incident-1"
+        ),
+    )
+
+    assert signed.status == "APPROVED_SIGNED"
+    assert (signed.directory / "bundle.tar.gz").is_file()
+    assert (signed.directory / "manifest.json").is_file()
 
 
 def test_agent_claims_and_completes_only_durable_unresolved_incident_jobs(tmp_path):
