@@ -785,6 +785,7 @@ def run_acceptance(
                 if candidate_result.sandbox_report
                 else None
             ),
+            "sandbox_report": candidate_result.sandbox_report,
             "approval_status": approved.status,
             "audit_entries": [entry["event_type"] for entry in audit.entries()],
             "audit_verification": audit.verify(),

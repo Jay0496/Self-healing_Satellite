@@ -41,6 +41,8 @@ def test_simulated_acceptance_runs_the_full_pipeline_for_each_sensor(
     assert report["sensor_id"] == sensor_id
     assert report["physical_fault_id"] == physical_fault_id
     assert report["candidate_status"] == "READY_FOR_REVIEW"
+    assert report["sandbox_report"]["status"] == "PASS"
+    assert report["sandbox_report"]["failed"] == 0
     assert report["approval_status"] == "APPROVED_SIGNED"
     assert report["scenario_cleared"] == [report["scenario_id"]]
     assert "NO_SOLUTION" in report["fsm_events"]
