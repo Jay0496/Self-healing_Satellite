@@ -256,7 +256,7 @@ DASHBOARD = {
     "schemaVersion": 39,
     "version": 1,
     "refresh": "2s",
-    "time": {"from": "now-6h", "to": "now"},
+    "time": {"from": "now-24h", "to": "now"},
     "templating": {"list": []},
     "annotations": {"list": []},
     "panels": PANELS,
